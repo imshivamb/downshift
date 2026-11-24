@@ -1,0 +1,35 @@
+{
+  "name": "@imshivamb/downshift-firebase",
+  "version": "0.0.0",
+  "description": "Firebase AI Logic adapter for Downshift",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "firebase": "^13.4.0"
+  },
+  "dependencies": {
+    "@imshivamb/downshift": "workspace:*"
+  },
+  "peerDependencies": {
+    "firebase": ">=12.8.0"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "parameters": {
+    "ds_threshold_default": {
+      "defaultValue": { "value": "0.6" },
+      "valueType": "NUMBER",
+      "description": "Route to device if the router score is >= this."
+    },
+    "ds_threshold_overrides": {
+      "defaultValue": { "value": "{}" },
+      "valueType": "JSON",
+      "description": "Per-bucket starting thresholds, keyed by task_intent_complexity."
+    },
+    "ds_spotcheck_rate": {
+      "defaultValue": { "value": "0.1" },
+      "valueType": "NUMBER",
+      "description": "Share of device answers graded in the background by the cloud grader."
+    },
+    "ds_target_pass_rate": {
+      "defaultValue": { "value": "0.9" },
+      "valueType": "NUMBER",
+      "description": "Bucket quality target. Buckets below it raise their threshold."
+    },
+    "ds_max_device_input_tokens": {
+      "defaultValue": { "value": "1500" },
+      "valueType": "NUMBER",
+      "description": "Rule: inputs longer than this go to the cloud."
+    },
+    "ds_cloud_model": {
+      "defaultValue": { "value": "" },
+      "valueType": "STRING",
+      "description": "Model for the hard (cloud) route. Set in the console. Empty = Firebase SDK hybrid default."
+    },
+    "ds_grader_model": {
+      "defaultValue": { "value": "" },
+      "valueType": "STRING",
+      "description": "Model for spot-check grading. Set in the console."
+    },
+    "ds_price_input_per_1k": {
+      "defaultValue": { "value": "0" },
+      "valueType": "NUMBER",
+      "description": "USD per 1K input tokens for ds_cloud_model. Set from the current Gemini API pricing page. 0 = unset."
+    },
+    "ds_price_output_per_1k": {
+      "defaultValue": { "value": "0" },
+      "valueType": "NUMBER",
+      "description": "USD per 1K output tokens for ds_cloud_model. Set from the current Gemini API pricing page. 0 = unset."
+    },
+    "ds_device_kill_switch": {
+      "defaultValue": { "value": "false" },
+      "valueType": "BOOLEAN",
+      "description": "Force every request to the cloud if Nano misbehaves."
+    },
+    "ds_instant_draft": {
+      "defaultValue": { "value": "true" },
+      "valueType": "BOOLEAN",
+      "description": "Show a Nano draft while a cloud-routed reply is in flight."
+    }
+  }
+}

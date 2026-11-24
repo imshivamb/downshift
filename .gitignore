@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.turbo/
+coverage/
+*.log
+.DS_Store
+
+# env (never commit real config)
+.env
+.env.local
+.env.*.local
+
+# firebase cli
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
