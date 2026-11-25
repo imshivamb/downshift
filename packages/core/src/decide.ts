@@ -4,7 +4,6 @@ import type { BucketStats, Decision, DownshiftConfig, TriageSignals } from './ty
 export interface DecideWeights {
   /** Weights of the triage signals. They're normalized, so only ratios matter. */
   complexity: number;
-  reasoning: number;
   sentiment: number;
   /**
    * Complexity 1..5 mapped to a 0..1 device-suitability value. Non-linear on purpose:
@@ -13,7 +12,7 @@ export interface DecideWeights {
   complexityScale: readonly [number, number, number, number, number];
   /** Share of the final score that comes from the bucket's learned pass rate (0..1). */
   passRate: number;
-  /** Triage score assumed when triage is missing or unsure; low means "lean cloud". */
+  /** Triage score assumed when triage is missing or invalid; low means "lean cloud". */
   uncertainPrior: number;
   /** Beta prior for pass rate before any spot-checks: passes / n. */
   priorPasses: number;
@@ -25,9 +24,8 @@ export interface DecideWeights {
 }
 
 export const DEFAULT_WEIGHTS: DecideWeights = {
-  complexity: 0.45,
-  reasoning: 0.2,
-  sentiment: 0.15,
+  complexity: 0.6,
+  sentiment: 0.2,
   passRate: 0.2,
   complexityScale: [1, 0.85, 0.55, 0.2, 0],
   uncertainPrior: 0.3,
@@ -35,7 +33,8 @@ export const DEFAULT_WEIGHTS: DecideWeights = {
   priorN: 5,
   minSamples: 10,
   learningGain: 0.5,
-  maxAdjustment: 0.2,
+  // Must let a failing bucket out-climb a confident easy score (0.8 + 0.2 * passRate).
+  maxAdjustment: 0.35,
 };
 
 /** Bucket key: task:intent:complexity. Invalid triage lands in task:unknown:0. */
@@ -94,21 +93,14 @@ export function decide(
   const bucket = bucketKey(task, signals);
   const factors = {
     complexity: signals ? w.complexityScale[clamp(Math.round(signals.complexity), 1, 5) - 1]! : 0,
-    reasoning: signals ? (signals.needsReasoning ? 0 : 1) : 0,
     sentiment: signals ? (signals.sentiment === 'negative' ? 0 : 1) : 0,
-    confidence: signals ? clamp(signals.confidence, 0, 1) : 0,
     passRate: passRate(stats, w),
   };
 
-  const signalWeight = w.complexity + w.reasoning + w.sentiment;
   const signalScore =
-    (w.complexity * factors.complexity +
-      w.reasoning * factors.reasoning +
-      w.sentiment * factors.sentiment) /
-    signalWeight;
-  // Low confidence pulls the triage score toward the (cloud-leaning) uncertain prior.
-  const triageScore =
-    factors.confidence * signalScore + (1 - factors.confidence) * w.uncertainPrior;
+    (w.complexity * factors.complexity + w.sentiment * factors.sentiment) /
+    (w.complexity + w.sentiment);
+  const triageScore = signals ? signalScore : w.uncertainPrior;
   const score = (1 - w.passRate) * triageScore + w.passRate * factors.passRate;
 
   const base = baseThreshold(bucket, config);
@@ -134,9 +126,7 @@ export function decisionReason(d: Decision, signals: TriageSignals | null): stri
   if (!signals) return 'triage:invalid';
   if (d.side === 'device') return `triage:score=${d.score.toFixed(2)}>=${d.threshold.toFixed(2)}`;
   if (signals.complexity >= 4) return `triage:complexity=${signals.complexity}`;
-  if (signals.needsReasoning) return 'triage:needs-reasoning';
   if (signals.sentiment === 'negative') return 'triage:sentiment=negative';
-  if (signals.confidence < 0.5) return `triage:confidence=${signals.confidence.toFixed(2)}`;
   if (d.thresholdSource === 'override' || d.learnedAdjustment > 0)
     return `bucket:threshold=${d.threshold.toFixed(2)}`;
   return `triage:score=${d.score.toFixed(2)}<${d.threshold.toFixed(2)}`;

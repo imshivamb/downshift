@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getLimitedUseToken } from 'firebase/app-check';
+import { getLimitedUseToken, getToken } from 'firebase/app-check';
 import type { ModelResponse, Side } from '@imshivamb/downshift';
 import type { DeviceAvailability } from '@imshivamb/downshift-firebase';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +39,18 @@ const AVAILABILITY_HINT: Record<DeviceAvailability, string> = {
   available: 'Ready. The device model should report ON_DEVICE.',
 };
 
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+
+async function timeIt(fn: () => Promise<unknown>, runs: number): Promise<number[]> {
+  const out: number[] = [];
+  for (let i = 0; i < runs; i++) {
+    const start = performance.now();
+    await fn();
+    out.push(performance.now() - start);
+  }
+  return out;
+}
+
 /** Milestone 1 check: both hybrid models, side by side, no routing. */
 export function HybridTest({ runtime, debugToken }: { runtime: Runtime; debugToken: string }) {
   const { fb, rc, adapter } = runtime;
@@ -48,6 +60,9 @@ export function HybridTest({ runtime, debugToken }: { runtime: Runtime; debugTok
   });
   const [download, setDownload] = useState<Status<true> & { progress?: number }>({ state: 'idle' });
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
+  const [tokenTiming, setTokenTiming] = useState<Status<{ cached: number[]; limited: number[] }>>({
+    state: 'idle',
+  });
   const [results, setResults] = useState<Record<Side, Status<ModelResponse>>>({
     device: { state: 'idle' },
     cloud: { state: 'idle' },
@@ -62,7 +77,7 @@ export function HybridTest({ runtime, debugToken }: { runtime: Runtime; debugTok
   }, [adapter]);
 
   useEffect(() => {
-    getLimitedUseToken(fb.appCheck).then(
+    getToken(fb.appCheck).then(
       (t) => setAppCheck({ state: 'ok', value: `token …${t.token.slice(-8)}` }),
       (e) => setAppCheck({ state: 'error', message: errorMessage(e) }),
     );
@@ -83,6 +98,19 @@ export function HybridTest({ runtime, debugToken }: { runtime: Runtime; debugTok
     }
     refreshAvailability();
     void runtime.ds.refreshDevice();
+  };
+
+  /** Each AI call pays one token fetch: cached reuse vs a fresh limited-use token. */
+  const measureTokens = async () => {
+    setTokenTiming({ state: 'loading' });
+    try {
+      await getToken(fb.appCheck); // warm the cache so we time reuse, not the first fetch
+      const cached = await timeIt(() => getToken(fb.appCheck), 5);
+      const limited = await timeIt(() => getLimitedUseToken(fb.appCheck), 5);
+      setTokenTiming({ state: 'ok', value: { cached, limited } });
+    } catch (e) {
+      setTokenTiming({ state: 'error', message: errorMessage(e) });
+    }
   };
 
   const runBoth = async () => {
@@ -115,8 +143,27 @@ export function HybridTest({ runtime, debugToken }: { runtime: Runtime; debugTok
           <code>{debugToken}</code>
           <span className="text-muted-foreground">App Check token</span>
           <StatusLine status={appCheck} render={(v) => <Badge>{v}</Badge>} />
+          <span className="text-muted-foreground">AI Logic tokens</span>
+          <code>{fb.limitedUseAppCheckTokens ? 'limited-use (fresh per call)' : 'cached'}</code>
+          <span className="text-muted-foreground">Token cost per call</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button size="sm" variant="outline" onClick={measureTokens}>
+              Measure
+            </Button>
+            <StatusLine
+              status={tokenTiming}
+              render={({ cached, limited }) => (
+                <span className="tabular-nums">
+                  cached {formatMs(median(cached))} · limited-use {formatMs(median(limited))}{' '}
+                  <span className="text-muted-foreground">(median of 5)</span>
+                </span>
+              )}
+            />
+          </div>
           <span className="text-muted-foreground">Cloud model</span>
           <code>{rc.cloudModel() || 'SDK default (ds_cloud_model is empty)'}</code>
+          <span className="text-muted-foreground">Cloud thinking</span>
+          <code>{rc.cloudThinking() || 'model default'}</code>
           {rc.lastError !== null && (
             <>
               <span className="text-muted-foreground">Remote Config</span>

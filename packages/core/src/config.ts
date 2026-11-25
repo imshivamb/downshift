@@ -14,6 +14,24 @@ export const DEFAULT_CONFIG: DownshiftConfig = {
   priceOutputPer1k: 0,
   deviceKillSwitch: false,
   instantDraft: true,
+  preRouteMaxChars: 600,
+  preRouteMaxQuestions: 3,
+  preRouteKeywords: [
+    'refund',
+    'money back',
+    'paisa wapas',
+    'paise wapas',
+    'paisa vapas',
+    'paise vapas',
+    'consumer court',
+    'cancel',
+    'complaint',
+    'chargeback',
+    'legal',
+    'lawyer',
+    'police',
+    'fraud',
+  ],
 };
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -45,6 +63,13 @@ export function resolveConfig(
     deviceKillSwitch:
       typeof raw.deviceKillSwitch === 'boolean' ? raw.deviceKillSwitch : d.deviceKillSwitch,
     instantDraft: typeof raw.instantDraft === 'boolean' ? raw.instantDraft : d.instantDraft,
+    preRouteMaxChars: nonNeg(raw.preRouteMaxChars, d.preRouteMaxChars),
+    preRouteMaxQuestions: nonNeg(raw.preRouteMaxQuestions, d.preRouteMaxQuestions),
+    preRouteKeywords:
+      Array.isArray(raw.preRouteKeywords) &&
+      raw.preRouteKeywords.every((k) => typeof k === 'string')
+        ? (raw.preRouteKeywords as string[]).map((k) => k.trim()).filter(Boolean)
+        : d.preRouteKeywords,
   };
 }
 

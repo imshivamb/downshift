@@ -4,6 +4,7 @@ export type {
   Downshift,
   DownshiftErrorCode,
   RunRequest,
+  WarmUpResult,
 } from './downshift';
 
 export type * from './types';
@@ -12,8 +13,18 @@ export type { DownshiftEvents, Listener } from './emitter';
 export type { RulesInput, RuleOutcome } from './rules';
 export type { DecideWeights } from './decide';
 
-export { applyRules } from './rules';
-export { buildTriageRequest, parseTriage, triageSchema, DEFAULT_INTENTS } from './triage';
+export { applyRules, findKeyword, countQuestions } from './rules';
+export {
+  buildTriageRequest,
+  buildMergedRequest,
+  parseTriage,
+  parseMerged,
+  triageSchema,
+  mergedSchema,
+  extractEarlySignals,
+  extractPartialReply,
+  DEFAULT_INTENTS,
+} from './triage';
 export {
   decide,
   decisionReason,
@@ -37,5 +48,12 @@ export { DEFAULT_CONFIG, resolveConfig, staticConfig } from './config';
 export { MemoryStatsStore } from './stats';
 export { Emitter } from './emitter';
 export { estimateTokens } from './tokens';
-export { PLAIN_TEXT_RULES, formatPrompt, formatContext, cleanText } from './prompt';
+export {
+  PLAIN_TEXT_RULES,
+  DRAFT_RULES,
+  formatPrompt,
+  formatContext,
+  cleanText,
+  dropUnsupportedStatusClaims,
+} from './prompt';
 export { timed } from './timing';

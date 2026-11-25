@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { DownshiftError, pricesKnown, type RunResult } from '@imshivamb/downshift';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DownshiftError, pricesKnown, type RouterMode, type RunResult } from '@imshivamb/downshift';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,9 +10,10 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import type { Runtime } from '@/lib/downshift';
+import { setThinkingOverride, type Runtime } from '@/lib/downshift';
 import { SHOP_FACTS } from '@/lib/shop';
 import type { TaskName } from '@/lib/tasks';
+import { CallsTable } from './CallsTable';
 import { PRESETS, type Preset } from './presets';
 import { errorMessage, formatMs } from './shared';
 
@@ -29,39 +30,78 @@ const LEVEL_STYLE: Record<Preset['level'], string> = {
 };
 
 interface LogEntry {
-  id: number;
+  key: number;
   label: string;
+  mode: RouterMode;
   result: RunResult | null;
   error: string | null;
 }
 
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+/** A cloud-routed request that ended up answered on-device: never a cloud success. */
+const isCloudFallback = (r: RunResult | null) => r?.route === 'cloud->device';
+
+type Live = { kind: 'draft'; text: string } | { kind: 'cascade'; failed: string } | null;
+
 export function RouterPlayground({ runtime }: { runtime: Runtime }) {
   const { ds, rc } = runtime;
   const [task, setTask] = useState<TaskName>('reply');
+  const [mode, setMode] = useState<RouterMode>('merged');
+  const [thinking, setThinking] = useState<string>('rc');
   const [input, setInput] = useState(PRESETS[0]!.text);
   const [label, setLabel] = useState(PRESETS[0]!.label);
   const [running, setRunning] = useState(false);
   const [current, setCurrent] = useState<LogEntry | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [device, setDevice] = useState<boolean | null>(ds.deviceStatus());
-
   const [rcState, setRcState] = useState<'fetching' | 'fetched' | 'failed'>('fetching');
+  const [live, setLive] = useState<Live>(null);
+  const [warm, setWarm] = useState<string>('warming…');
+  const [thinkingOk, setThinkingOk] = useState<string>('checking…');
+  const finished = useRef(new Set<number>());
+
   useEffect(() => {
     rc.ready.then((ok) => setRcState(ok ? 'fetched' : 'failed'));
-  }, [rc]);
+    runtime.warm.then((r) =>
+      setWarm(r.ok ? `warm (${formatMs(r.ms)})` : `not warmed: ${r.reason ?? 'unknown'}`),
+    );
+    runtime.thinkingCheck.then((c) =>
+      setThinkingOk(c.ok ? `${c.setting || 'default'} ok` : `${c.setting} rejected → default`),
+    );
+  }, [rc, runtime]);
+
+  // While a request runs: show the device draft, or "double-checking" during a cascade.
+  // Never show the device answer that failed its checks. Ignore late events.
+  useEffect(() => {
+    const offDraft = ds.on('draft', (d) => {
+      if (!finished.current.has(d.id)) setLive({ kind: 'draft', text: d.text });
+    });
+    const offCascade = ds.on('cascade', (c) => {
+      if (!finished.current.has(c.id)) setLive({ kind: 'cascade', failed: c.failed });
+    });
+    return () => {
+      offDraft();
+      offCascade();
+    };
+  }, [ds]);
 
   const config = rc.get();
 
   const run = async () => {
     setRunning(true);
-    const entry: LogEntry = { id: Date.now(), label, result: null, error: null };
+    setLive(null);
+    setCurrent(null);
+    const entry: LogEntry = { key: Date.now(), label, mode, result: null, error: null };
     try {
-      entry.result = await ds.run(task, { input, context: SHOP_FACTS });
+      entry.result = await ds.run(task, { input, context: SHOP_FACTS, mode });
+      finished.current.add(entry.result.id);
     } catch (e) {
       entry.error = e instanceof DownshiftError ? `${e.code}: ${e.message}` : errorMessage(e);
     }
+    setLive(null);
     setCurrent(entry);
-    setLog((l) => [entry, ...l].slice(0, 20));
+    setLog((l) => [entry, ...l].slice(0, 30));
     setDevice(ds.deviceStatus());
     setRunning(false);
   };
@@ -74,11 +114,14 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
         <CardHeader>
           <CardTitle>Router playground</CardTitle>
           <CardDescription>
-            threshold {config.thresholdDefault} · max device tokens {config.maxDeviceInputTokens} ·
-            kill switch {String(config.deviceKillSwitch)} · prices{' '}
-            {pricesKnown(config) ? 'set' : 'not set'} · Remote Config {rcState}
+            threshold {config.thresholdDefault} · pre-route &gt;{config.preRouteMaxChars} chars or ≥
+            {config.preRouteMaxQuestions} questions · kill switch {String(config.deviceKillSwitch)}{' '}
+            · prices {pricesKnown(config) ? 'set' : 'not set'} · thinking{' '}
+            {rc.cloudThinking() || 'default'} · Remote Config {rcState}
           </CardDescription>
-          <CardAction className="flex items-center gap-2">
+          <CardAction className="flex flex-wrap items-center justify-end gap-2">
+            <Badge variant="outline">Nano {warm}</Badge>
+            <Badge variant="outline">thinking {thinkingOk}</Badge>
             <Badge variant={device ? 'default' : 'secondary'}>
               device {device === null ? 'unchecked' : device ? 'available' : 'unavailable'}
             </Badge>
@@ -112,7 +155,7 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
               setLabel('custom');
             }}
           />
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <select
               className="border-input bg-background h-8 rounded-md border px-2 text-sm"
               value={task}
@@ -124,12 +167,61 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
                 </option>
               ))}
             </select>
+            <select
+              className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as RouterMode)}
+            >
+              <option value="merged">merged (1 device call)</option>
+              <option value="two-call">two-call (triage + reply)</option>
+            </select>
+            <select
+              className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+              value={thinking}
+              title="Cloud thinking for the next runs"
+              onChange={(e) => {
+                setThinking(e.target.value);
+                setThinkingOverride(e.target.value === 'rc' ? null : e.target.value);
+              }}
+            >
+              <option value="rc">
+                thinking: Remote Config ({rc.cloudThinking() || 'default'})
+              </option>
+              <option value="minimal">thinking: minimal</option>
+              <option value="low">thinking: low</option>
+              <option value="">thinking: model default</option>
+            </select>
             <Button onClick={run} disabled={running || !input.trim()}>
               {running ? 'Running…' : 'Run'}
             </Button>
           </div>
         </CardContent>
       </Card>
+
+      {running && live?.kind === 'draft' && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Badge variant="secondary">draft · on-device</Badge>
+              <span className="text-muted-foreground text-sm font-normal">
+                cloud answer on its way
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground whitespace-pre-wrap text-sm">{live.text}</p>
+          </CardContent>
+        </Card>
+      )}
+      {running && live?.kind === 'cascade' && (
+        <Card>
+          <CardContent className="flex items-center gap-3 text-sm">
+            <span className="bg-primary inline-block size-2 animate-pulse rounded-full" />
+            Double-checking with cloud…
+            <span className="text-muted-foreground font-mono text-xs">({live.failed})</span>
+          </CardContent>
+        </Card>
+      )}
 
       {current?.error && (
         <Card>
@@ -138,44 +230,120 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
       )}
       {current?.result && <ResultPanel r={current.result} />}
 
-      {log.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>History</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <table className="w-full text-sm">
-              <thead className="text-muted-foreground text-left">
-                <tr>
-                  <th className="font-normal">message</th>
-                  <th className="font-normal">route</th>
-                  <th className="font-normal">reason</th>
-                  <th className="text-right font-normal">triage</th>
-                  <th className="text-right font-normal">reply</th>
-                  <th className="text-right font-normal">total</th>
-                </tr>
-              </thead>
-              <tbody className="tabular-nums">
-                {log.map((e) => (
-                  <tr key={e.id} className="border-t">
-                    <td className="py-1">{e.label}</td>
-                    <td>{e.result?.route ?? 'error'}</td>
-                    <td className="font-mono text-xs">{e.result?.reason ?? e.error}</td>
-                    <td className="text-right">{formatMs(e.result?.timings.triageMs)}</td>
-                    <td className="text-right">{formatMs(e.result?.timings.executeMs)}</td>
-                    <td className="text-right">{formatMs(e.result?.latencyMs)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
-      )}
+      {log.length > 0 && <History log={log} />}
+      <CallsTable adapter={runtime.adapter} />
     </>
   );
 }
 
-function Row({ k, children }: { k: string; children: React.ReactNode }) {
+function History({ log }: { log: LogEntry[] }) {
+  const results = log.map((e) => e.result).filter((r): r is RunResult => r !== null);
+  const device = results.filter((r) => r.route === 'device');
+  // Cloud successes only: explicit device fallbacks are counted separately.
+  const cloud = results.filter((r) => r.route === 'cloud' || r.route === 'device->cloud');
+  const fallbacks = results.filter(isCloudFallback);
+  const pct = results.length ? Math.round((device.length / results.length) * 100) : 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>History</CardTitle>
+        <CardDescription>
+          Summary of {results.length} run{results.length === 1 ? '' : 's'}. A handful of presets is
+          a sanity check, not an evaluation.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
+          <Stat k="Routed to device" v={`${pct}% (${device.length}/${results.length})`} />
+          <Stat k="Avg device total" v={formatMs(avg(device.map((r) => r.latencyMs)))} />
+          <Stat k="Avg cloud total" v={formatMs(avg(cloud.map((r) => r.latencyMs)))} />
+          <Stat k="Avg first text" v={formatMs(avg(results.map((r) => r.timings.firstTextMs)))} />
+          <Stat k="Cloud fallbacks" v={String(fallbacks.length)} alert={fallbacks.length > 0} />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-muted-foreground text-left">
+              <tr>
+                <th className="font-normal">message</th>
+                <th className="font-normal">mode</th>
+                <th className="font-normal">route</th>
+                <th className="font-normal">reason</th>
+                <th className="text-right font-normal">score</th>
+                <th className="text-right font-normal">conf</th>
+                <th className="text-right font-normal">dev in</th>
+                <th className="text-right font-normal">cloud in</th>
+                <th className="text-right font-normal">queue</th>
+                <th className="text-right font-normal">decide</th>
+                <th className="text-right font-normal">first text</th>
+                <th className="text-right font-normal">answer</th>
+                <th className="text-right font-normal">ttft</th>
+                <th className="text-right font-normal">total</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {log.map((e) => {
+                const r = e.result;
+                return (
+                  <tr
+                    key={e.key}
+                    className={isCloudFallback(r) ? 'border-t bg-destructive/10' : 'border-t'}
+                    title={r?.notes.join('\n') || undefined}
+                  >
+                    <td className="py-1 pr-2">{e.label}</td>
+                    <td className="pr-2">{r?.mode ?? (r ? 'rule' : e.mode)}</td>
+                    <td className={isCloudFallback(r) ? 'pr-2 text-destructive' : 'pr-2'}>
+                      {isCloudFallback(r) ? 'cloud-fallback' : (r?.route ?? 'error')}
+                    </td>
+                    <td className="pr-2 font-mono text-xs">
+                      {r?.reason ?? e.error}
+                      {r?.notes.length ? <span className="text-muted-foreground"> *</span> : null}
+                    </td>
+                    <td className="text-right">
+                      {r?.decision ? r.decision.score.toFixed(3) : '—'}
+                    </td>
+                    <td className="text-right">—</td>
+                    <td className="text-right">{r?.deviceInputTokens ?? '—'}</td>
+                    <td className="text-right">
+                      {r && r.route !== 'device' ? r.tokens.input : '—'}
+                    </td>
+                    <td className="text-right">
+                      {r?.timings.deviceQueueMs ? formatMs(r.timings.deviceQueueMs) : '—'}
+                    </td>
+                    <td className="text-right">{formatMs(r?.timings.triageMs)}</td>
+                    <td className="text-right">{formatMs(r?.timings.firstTextMs)}</td>
+                    <td className="text-right">{formatMs(r?.timings.executeMs)}</td>
+                    <td className="text-right">{formatMs(r?.timings.answerFirstTokenMs)}</td>
+                    <td className="text-right">{formatMs(r?.latencyMs)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-muted-foreground text-xs">
+          decide = time to a routing decision (merged: until Nano&apos;s classification fields
+          arrived; two-call: the triage call). answer = the call that produced the final text. ttft
+          = its time to first token. dev in = estimated input of the main on-device call (system
+          prompt included); cloud in = input tokens the cloud reported. queue = waiting for the
+          on-device model (one call at a time). conf is no longer collected. * = notes (hover the
+          row). Red = cloud failed and a device answer was used.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Stat({ k, v, alert = false }: { k: string; v: string; alert?: boolean }) {
+  return (
+    <div className={alert ? 'bg-destructive/10 rounded-md p-2' : 'bg-muted rounded-md p-2'}>
+      <div className="text-muted-foreground text-xs">{k}</div>
+      <div className={alert ? 'text-destructive tabular-nums' : 'tabular-nums'}>{v}</div>
+    </div>
+  );
+}
+
+function Row({ k, children }: { k: string; children: ReactNode }) {
   return (
     <>
       <span className="text-muted-foreground">{k}</span>
@@ -197,19 +365,35 @@ function ResultPanel({ r }: { r: RunResult }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
-            <Badge variant={r.route === 'device' ? 'default' : 'secondary'}>{r.route}</Badge>
+            <Badge
+              variant={
+                isCloudFallback(r) ? 'destructive' : r.route === 'device' ? 'default' : 'secondary'
+              }
+            >
+              {isCloudFallback(r) ? 'cloud-fallback' : r.route}
+            </Badge>
             <Badge variant="outline">servedBy {r.servedBy}</Badge>
+            <Badge variant="outline">{r.mode ?? 'rule'}</Badge>
           </CardTitle>
           <CardDescription className="font-mono">{r.reason}</CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5 text-sm">
-          <Row k="Triage">
+          <Row k="Decide">
             {formatMs(r.timings.triageMs)}
             {r.triage?.servedBy && (
               <span className="text-muted-foreground"> · {r.triage.servedBy}</span>
             )}
           </Row>
-          <Row k="Reply">{formatMs(r.timings.executeMs)}</Row>
+          <Row k="First text">{formatMs(r.timings.firstTextMs)}</Row>
+          <Row k="Answer">
+            {formatMs(r.timings.executeMs)}
+            {r.timings.answerFirstTokenMs !== null && (
+              <span className="text-muted-foreground">
+                {' '}
+                · first token {formatMs(r.timings.answerFirstTokenMs)}
+              </span>
+            )}
+          </Row>
           {r.timings.cascadeMs !== null && <Row k="Cascade">{formatMs(r.timings.cascadeMs)}</Row>}
           <Row k="Rules">{formatMs(r.timings.rulesMs)}</Row>
           <Row k="Total">
@@ -251,12 +435,31 @@ function ResultPanel({ r }: { r: RunResult }) {
               )}
             </Row>
           )}
+          {r.timings.deviceQueueMs > 0 && (
+            <Row k="Device queue">{formatMs(r.timings.deviceQueueMs)}</Row>
+          )}
+          {r.cloudFallback && (
+            <Row k="Cloud failed">
+              <span className="text-destructive break-all">{r.cloudFallback.error}</span>
+            </Row>
+          )}
+          {r.notes.length > 0 && (
+            <Row k="Notes">
+              <ul className="text-muted-foreground list-disc pl-4 text-xs">
+                {r.notes.map((n, i) => (
+                  <li key={i} className="break-all">
+                    {n}
+                  </li>
+                ))}
+              </ul>
+            </Row>
+          )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Triage</CardTitle>
+          <CardTitle>Classification</CardTitle>
           <CardDescription>
             {r.triage === null
               ? 'skipped: a rule settled the route'
@@ -271,6 +474,22 @@ function ResultPanel({ r }: { r: RunResult }) {
           </CardContent>
         )}
       </Card>
+
+      {r.draft && (
+        <Card className="md:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Badge variant="secondary">draft · on-device</Badge>
+              <span className="text-muted-foreground text-sm font-normal">
+                shown at {formatMs(r.timings.firstTextMs)}, replaced by the cloud answer
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground whitespace-pre-wrap text-sm">{r.draft}</p>
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="md:col-span-2">
         <CardHeader>

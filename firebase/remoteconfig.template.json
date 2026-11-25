@@ -1,59 +1,116 @@
 {
   "parameters": {
     "ds_threshold_default": {
-      "defaultValue": { "value": "0.6" },
+      "defaultValue": {
+        "value": "0.6"
+      },
       "valueType": "NUMBER",
       "description": "Route to device if the router score is >= this."
     },
     "ds_threshold_overrides": {
-      "defaultValue": { "value": "{}" },
+      "defaultValue": {
+        "value": "{}"
+      },
       "valueType": "JSON",
       "description": "Per-bucket starting thresholds, keyed by task_intent_complexity."
     },
     "ds_spotcheck_rate": {
-      "defaultValue": { "value": "0.1" },
+      "defaultValue": {
+        "value": "0.1"
+      },
       "valueType": "NUMBER",
       "description": "Share of device answers graded in the background by the cloud grader."
     },
     "ds_target_pass_rate": {
-      "defaultValue": { "value": "0.9" },
+      "defaultValue": {
+        "value": "0.9"
+      },
       "valueType": "NUMBER",
       "description": "Bucket quality target. Buckets below it raise their threshold."
     },
     "ds_max_device_input_tokens": {
-      "defaultValue": { "value": "1500" },
+      "defaultValue": {
+        "value": "1500"
+      },
       "valueType": "NUMBER",
       "description": "Rule: inputs longer than this go to the cloud."
     },
     "ds_cloud_model": {
-      "defaultValue": { "value": "" },
+      "defaultValue": {
+        "value": ""
+      },
       "valueType": "STRING",
       "description": "Model for the hard (cloud) route. Set in the console. Empty = Firebase SDK hybrid default."
     },
     "ds_grader_model": {
-      "defaultValue": { "value": "" },
+      "defaultValue": {
+        "value": ""
+      },
       "valueType": "STRING",
       "description": "Model for spot-check grading. Set in the console."
     },
     "ds_price_input_per_1k": {
-      "defaultValue": { "value": "0" },
+      "defaultValue": {
+        "value": "0"
+      },
       "valueType": "NUMBER",
       "description": "USD per 1K input tokens for ds_cloud_model. Set from the current Gemini API pricing page. 0 = unset."
     },
     "ds_price_output_per_1k": {
-      "defaultValue": { "value": "0" },
+      "defaultValue": {
+        "value": "0"
+      },
       "valueType": "NUMBER",
       "description": "USD per 1K output tokens for ds_cloud_model. Set from the current Gemini API pricing page. 0 = unset."
     },
     "ds_device_kill_switch": {
-      "defaultValue": { "value": "false" },
+      "defaultValue": {
+        "value": "false"
+      },
       "valueType": "BOOLEAN",
       "description": "Force every request to the cloud if Nano misbehaves."
     },
     "ds_instant_draft": {
-      "defaultValue": { "value": "true" },
+      "defaultValue": {
+        "value": "true"
+      },
       "valueType": "BOOLEAN",
       "description": "Show a Nano draft while a cloud-routed reply is in flight."
+    },
+    "ds_cloud_thinking": {
+      "defaultValue": {
+        "value": "minimal"
+      },
+      "valueType": "STRING",
+      "description": "Cloud thinking: '' (model default), minimal, low, medium, high, or a token budget. Gemini 3 models reject 'off'. Checked at startup; a rejected value falls back to the model default."
+    },
+    "ds_preroute_max_chars": {
+      "defaultValue": {
+        "value": "600"
+      },
+      "valueType": "NUMBER",
+      "description": "Pre-route to cloud (with a device draft) when the message is longer than this. 0 = off."
+    },
+    "ds_preroute_max_questions": {
+      "defaultValue": {
+        "value": "3"
+      },
+      "valueType": "NUMBER",
+      "description": "Pre-route to cloud when the message asks at least this many questions. 0 = off."
+    },
+    "ds_preroute_keywords": {
+      "defaultValue": {
+        "value": "[\"refund\", \"money back\", \"paisa wapas\", \"paise wapas\", \"paisa vapas\", \"paise vapas\", \"consumer court\", \"cancel\", \"complaint\", \"chargeback\", \"legal\", \"lawyer\", \"police\", \"fraud\"]"
+      },
+      "valueType": "JSON",
+      "description": "Pre-route to cloud when the message contains any of these (case-insensitive, word start)."
+    },
+    "ds_cloud_hedge_ms": {
+      "defaultValue": {
+        "value": "2500"
+      },
+      "valueType": "NUMBER",
+      "description": "If a cloud stream makes no progress for this many ms after its first text, start one duplicate request and keep the first to finish. 0 = off."
     }
   }
 }

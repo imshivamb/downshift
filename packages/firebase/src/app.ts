@@ -14,12 +14,20 @@ export interface DownshiftFirebaseOptions {
    * - undefined: no debug provider (production)
    */
   appCheckDebugToken?: string | true;
+  /**
+   * Use limited-use App Check tokens for AI Logic. Needed only when replay protection is
+   * on in the console; each AI call then fetches a fresh token, which adds latency.
+   * Default false: AI Logic uses normal cached App Check tokens.
+   */
+  limitedUseAppCheckTokens?: boolean;
 }
 
 export interface DownshiftFirebase {
   app: FirebaseApp;
   appCheck: AppCheck;
   ai: AI;
+  /** Whether AI Logic was set up with limited-use tokens. Fixed at init. */
+  limitedUseAppCheckTokens: boolean;
 }
 
 declare global {
@@ -30,8 +38,8 @@ declare global {
 /**
  * Initializes Firebase, App Check (reCAPTCHA Enterprise) and AI Logic (Gemini Developer API).
  *
- * AI Logic is configured with limited-use App Check tokens, which are what
- * replay protection on AI Logic expects.
+ * App Check tokens for AI Logic are normal cached tokens unless `limitedUseAppCheckTokens`
+ * is set (only needed with replay protection). The choice can't change after init.
  */
 export function initDownshiftFirebase(options: DownshiftFirebaseOptions): DownshiftFirebase {
   const app = initializeApp(options.firebaseConfig);
@@ -45,10 +53,11 @@ export function initDownshiftFirebase(options: DownshiftFirebaseOptions): Downsh
     isTokenAutoRefreshEnabled: true,
   });
 
+  const limitedUseAppCheckTokens = options.limitedUseAppCheckTokens ?? false;
   const ai = getAI(app, {
     backend: new GoogleAIBackend(),
-    useLimitedUseAppCheckTokens: true,
+    useLimitedUseAppCheckTokens: limitedUseAppCheckTokens,
   });
 
-  return { app, appCheck, ai };
+  return { app, appCheck, ai, limitedUseAppCheckTokens };
 }

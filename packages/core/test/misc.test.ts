@@ -53,6 +53,14 @@ describe('config', () => {
     expect(resolveConfig({ thresholdOverrides: null }).thresholdOverrides).toEqual({});
     expect(resolveConfig({ thresholdOverrides: '{"a":0.5}' }).thresholdOverrides).toEqual({});
     expect(resolveConfig({ priceOutputPer1k: -1 }).priceOutputPer1k).toBe(0);
+    expect(resolveConfig({ preRouteKeywords: [' refund ', '', 'x'] }).preRouteKeywords).toEqual([
+      'refund',
+      'x',
+    ]);
+    expect(resolveConfig({ preRouteKeywords: ['ok', 3] }).preRouteKeywords).toEqual(
+      DEFAULT_CONFIG.preRouteKeywords,
+    );
+    expect(resolveConfig({ preRouteMaxChars: 0 }).preRouteMaxChars).toBe(0);
   });
 
   it('staticConfig returns a fixed snapshot', () => {

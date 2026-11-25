@@ -80,6 +80,70 @@ describe('applyRules', () => {
     expect(await applyRules(base({ promptTokens: 1500 }))).toBeNull();
   });
 
+  describe('pre-routing of hard input', () => {
+    it('routes hard keywords to cloud with a draft, matching at word starts', async () => {
+      expect(await applyRules(base({ input: 'I want a REFUND now' }))).toEqual({
+        side: 'cloud',
+        reason: 'rule:keyword=refund',
+        draft: true,
+      });
+      expect((await applyRules(base({ input: 'Paisa wapas karo' })))?.reason).toBe(
+        'rule:keyword=paisa wapas',
+      );
+      expect((await applyRules(base({ input: 'order cancelled?' })))?.reason).toBe(
+        'rule:keyword=cancel',
+      );
+      // "cancel" inside another word is not a match
+      expect(await applyRules(base({ input: 'Is the uncancelable plan ok' }))).toBeNull();
+    });
+
+    it('routes many questions to cloud; a run of ?? counts once', async () => {
+      expect(await applyRules(base({ input: 'Size? Colour? Price?' }))).toEqual({
+        side: 'cloud',
+        reason: 'rule:questions=3',
+        draft: true,
+      });
+      expect(await applyRules(base({ input: 'Why?? Really??' }))).toBeNull();
+    });
+
+    it('routes long input to cloud', async () => {
+      expect(await applyRules(base({ input: 'a'.repeat(601) }))).toEqual({
+        side: 'cloud',
+        reason: 'rule:length=601',
+        draft: true,
+      });
+      expect(await applyRules(base({ input: 'a'.repeat(600) }))).toBeNull();
+    });
+
+    it('can be switched off and reconfigured', async () => {
+      const config = {
+        ...DEFAULT_CONFIG,
+        preRouteMaxChars: 0,
+        preRouteMaxQuestions: 0,
+        preRouteKeywords: ['wedding'],
+      };
+      expect(await applyRules(base({ config, input: `refund? ${'a'.repeat(900)}??` }))).toBeNull();
+      expect((await applyRules(base({ config, input: 'For a Wedding' })))?.reason).toBe(
+        'rule:keyword=wedding',
+      );
+    });
+
+    it('checks keywords before questions, questions before length', async () => {
+      const long = `refund? why? how? ${'a'.repeat(700)}`;
+      expect((await applyRules(base({ input: long })))?.reason).toBe('rule:keyword=refund');
+      expect((await applyRules(base({ input: `a? b? c? ${'x'.repeat(700)}` })))?.reason).toBe(
+        'rule:questions=3',
+      );
+    });
+
+    it('the token budget wins over pre-routing (no draft for oversized input)', async () => {
+      expect(await applyRules(base({ input: 'refund', promptTokens: 5000 }))).toEqual({
+        side: 'cloud',
+        reason: 'rule:tokens=5000>1500',
+      });
+    });
+  });
+
   describe('language', () => {
     const detector = (lang: string | undefined | Error) => ({
       detect: async () => {
@@ -92,6 +156,7 @@ describe('applyRules', () => {
       expect(await applyRules(base({ languageDetector: detector('hi') }))).toEqual({
         side: 'cloud',
         reason: 'rule:language=hi',
+        draft: true,
       });
     });
 

@@ -33,12 +33,19 @@ function setup(
   extra: Partial<CreateDownshiftOptions<typeof tasks>> = {},
 ) {
   const f = fakeAdapter(fake);
-  const ds = createDownshift({ adapter: f.adapter, tasks, config: staticConfig(config), ...extra });
+  // This suite covers the two-call path; merged mode has its own suite.
+  const ds = createDownshift({
+    adapter: f.adapter,
+    tasks,
+    config: staticConfig(config),
+    mode: 'two-call',
+    ...extra,
+  });
   return { ds, f };
 }
 
 const easy = { input: 'Is the blue shirt in stock?' };
-const hardTriage = triageJson({ complexity: 5, sentiment: 'negative', needsReasoning: true });
+const hardTriage = triageJson({ complexity: 5, sentiment: 'neg' });
 
 describe('createDownshift: happy paths', () => {
   it('routes an easy message to the device after triage', async () => {
@@ -48,7 +55,7 @@ describe('createDownshift: happy paths', () => {
       task: 'reply',
       text: 'device answer',
       route: 'device',
-      reason: 'triage:score=0.90>=0.60',
+      reason: 'triage:score=0.96>=0.60',
       servedBy: 'ON_DEVICE',
       bucket: 'reply:question:1',
       checks: { passed: true, failed: [] },
@@ -56,6 +63,7 @@ describe('createDownshift: happy paths', () => {
     expect(r.triage).toMatchObject({ valid: true, servedBy: 'ON_DEVICE' });
     expect(r.timings.triageMs).not.toBeNull();
     expect(r.timings.cascadeMs).toBeNull();
+    expect(r.mode).toBe('two-call');
     expect(f.calls.map((c) => [c.side, c.kind])).toEqual([
       ['device', 'triage'],
       ['device', 'answer'],
@@ -65,7 +73,7 @@ describe('createDownshift: happy paths', () => {
 
   it('routes a hard message to the cloud and does not verify cloud answers', async () => {
     const { ds, f } = setup({ triage: hardTriage });
-    const r = await ds.run('reply', { input: 'kurta refund NOW' });
+    const r = await ds.run('reply', { input: 'kurta, size chart please' });
     expect(r).toMatchObject({
       route: 'cloud',
       reason: 'triage:complexity=5',
@@ -82,7 +90,8 @@ describe('createDownshift: happy paths', () => {
     const answer = f.calls.find((c) => c.kind === 'answer')!;
     expect(answer.req.system).toBe('You reply to customers.');
     expect(answer.req.prompt).toBe('Context:\n{\n  "shop": "Meera"\n}\n\nMessage:\nhi');
-    expect(answer.req.allowFallback).toBe(true);
+    // Downshift owns every fallback: the adapter must never fall back on its own.
+    expect(answer.req.allowFallback).toBe(false);
     expect(answer.req.schema).toBeUndefined();
   });
 
@@ -228,10 +237,10 @@ describe('triage failures', () => {
 
 describe('thresholds and buckets through ds.run', () => {
   it('a per-bucket override changes the route for that bucket', async () => {
-    const { ds } = setup({}, { thresholdOverrides: { 'reply:question:1': 0.95 } });
+    const { ds } = setup({}, { thresholdOverrides: { 'reply:question:1': 0.97 } });
     const r = await ds.run('reply', easy);
     expect(r.route).toBe('cloud');
-    expect(r.decision).toMatchObject({ thresholdSource: 'override', threshold: 0.95 });
+    expect(r.decision).toMatchObject({ thresholdSource: 'override', threshold: 0.97 });
   });
 
   it('reads learned bucket stats from the StatsStore', async () => {
@@ -239,7 +248,7 @@ describe('thresholds and buckets through ds.run', () => {
     await stats.put('reply:question:1', { n: 20, passes: 2, updatedAt: 0 });
     const { ds } = setup({}, {}, { stats });
     const r = await ds.run('reply', easy);
-    expect(r.decision!.learnedAdjustment).toBeCloseTo(0.2);
+    expect(r.decision!.learnedAdjustment).toBeCloseTo(0.35);
     expect(r.route).toBe('cloud');
     expect(await ds.stats()).toHaveProperty('reply:question:1');
   });
@@ -260,7 +269,7 @@ describe('verify and cascade', () => {
     });
     expect(r.timings.cascadeMs).not.toBeNull();
     expect(events).toEqual([
-      { task: 'reply', failed: 'required-facts', deviceText: 'The kurta is ₹999.' },
+      { id: r.id, task: 'reply', failed: 'required-facts', deviceText: 'The kurta is ₹999.' },
     ]);
     expect(f.cloudCalls()).toHaveLength(1);
   });
@@ -272,9 +281,45 @@ describe('verify and cascade', () => {
     expect(ds.deviceStatus()).toBeNull();
   });
 
-  it('a cloud error propagates', async () => {
-    const { ds } = setup({ cloud: new Error('quota') }, { deviceKillSwitch: true });
+  it('with the kill switch on, a failing cloud is retried once and then propagates', async () => {
+    const { ds, f } = setup({ cloud: new Error('quota') }, { deviceKillSwitch: true });
     await expect(ds.run('reply', easy)).rejects.toThrow('quota');
+    expect(f.cloudCalls()).toHaveLength(2);
+    expect(f.deviceCalls()).toHaveLength(0);
+  });
+
+  it('a failing cloud is retried once, then answered on-device explicitly', async () => {
+    const { ds, f } = setup({ cloud: new Error('503'), device: 'Device answer here.' });
+    const r = await ds.run('pinnedCloud', easy);
+    expect(r).toMatchObject({
+      route: 'cloud->device',
+      servedBy: 'ON_DEVICE',
+      text: 'Device answer here.',
+      cloudFallback: { error: '503' },
+    });
+    expect(f.cloudCalls()).toHaveLength(2);
+    expect(r.notes).toEqual(['cloud retry after: 503', 'cloud failed, answered on-device: 503']);
+    expect(f.cloudCalls().every((c) => c.req.allowFallback === false)).toBe(true);
+  });
+
+  it('a retry that succeeds is a normal cloud answer, with a note', async () => {
+    let n = 0;
+    const { ds } = setup({ cloud: () => (n++ === 0 ? new Error('blip') : 'second try') });
+    const r = await ds.run('pinnedCloud', easy);
+    expect(r).toMatchObject({ route: 'cloud', text: 'second try', cloudFallback: null });
+    expect(r.notes).toEqual(['cloud retry after: blip']);
+  });
+
+  it('a cloud response the adapter served on-device is not a cloud success', async () => {
+    const { ds } = setup({ cloud: { text: 'sneaky', servedBy: 'ON_DEVICE' }, device: 'Explicit.' });
+    const r = await ds.run('pinnedCloud', easy);
+    expect(r.route).toBe('cloud->device');
+    expect(r.cloudFallback!.error).toBe('cloud call was served on-device');
+  });
+
+  it('no device fallback when the device is unavailable: the cloud error propagates', async () => {
+    const { ds } = setup({ cloud: new Error('down'), deviceAvailable: false });
+    await expect(ds.run('reply', easy)).rejects.toThrow('down');
   });
 
   it('schema tasks validate JSON and expose it', async () => {
@@ -406,7 +451,7 @@ describe('events', () => {
     ds.on('route', onRoute);
     const unsub = ds.on('result', (r) => seen.push(`result:${r.route}`));
     await ds.run('reply', easy);
-    expect(seen).toEqual(['route:device:triage:score=0.90>=0.60', 'result:device']);
+    expect(seen).toEqual(['route:device:triage:score=0.96>=0.60', 'result:device']);
     ds.off('route', onRoute);
     unsub();
     await ds.run('reply', easy);
@@ -418,8 +463,11 @@ describe('events', () => {
     const { ds } = setup({}, {}, { now: () => (t += 10) });
     const r = await ds.run('reply', easy);
     expect(r.timings.rulesMs).toBe(10);
-    expect(r.timings.triageMs).toBe(10);
-    expect(r.timings.executeMs).toBe(10);
+    expect(r.timings.triageMs).toBeGreaterThan(0);
+    expect(r.timings.executeMs).toBeGreaterThan(0);
+    expect(r.timings.deviceQueueMs).toBeGreaterThan(0);
+    expect(r.timings.firstTextMs).toBeGreaterThan(0);
+    expect(r.timings.answerFirstTokenMs).toBe(1); // device answers stream through the queue
     expect(r.latencyMs).toBeGreaterThan(0);
   });
 });

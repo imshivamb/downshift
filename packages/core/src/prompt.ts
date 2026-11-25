@@ -38,3 +38,33 @@ export function cleanText(text: string): string {
   }
   return out;
 }
+
+/** Added to the system prompt of instant drafts, which run with only a few local facts. */
+export const DRAFT_RULES =
+  'Quick first reply: acknowledge the message, answer only what the facts cover, and say ' +
+  'the team will follow up on the rest. Never state an order status, dispatch, delivery ' +
+  'date or size shipped unless given.';
+
+const STATUS_CLAIM =
+  /\b(dispatched|shipped|delivered|out for delivery|in transit|on its way|on the way)\b/i;
+
+/**
+ * Drops draft sentences that state an order status the customer's message and the facts
+ * don't support, e.g. "Your Anarkali in size S was dispatched yesterday". Small models
+ * invent these; a sentence is kept if its status phrase appears in any source.
+ */
+export function dropUnsupportedStatusClaims(
+  text: string,
+  sources: string[],
+): { text: string; dropped: string[] } {
+  const haystack = sources.join('\n').toLowerCase();
+  const sentences = text.match(/[^.!?\n]+[.!?]*\s*|\n+/g) ?? [text];
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  for (const sentence of sentences) {
+    const claim = STATUS_CLAIM.exec(sentence)?.[1];
+    if (claim && !haystack.includes(claim.toLowerCase())) dropped.push(sentence.trim());
+    else kept.push(sentence);
+  }
+  return { text: kept.join('').trim(), dropped };
+}

@@ -10,8 +10,12 @@ export type Side = 'device' | 'cloud';
 /** Where the underlying SDK reports the request actually ran (its `inferenceSource`). */
 export type ServedBy = 'ON_DEVICE' | 'IN_CLOUD';
 
-/** Where Downshift routed a request. `device->cloud` is a cascade. */
-export type Route = 'device' | 'cloud' | 'device->cloud';
+/**
+ * Where Downshift routed a request. `device->cloud` is a cascade (a device answer failed
+ * a check). `cloud->device` is an explicit fallback: the cloud failed twice, so a device
+ * answer was used. It is never counted as a cloud success.
+ */
+export type Route = 'device' | 'cloud' | 'device->cloud' | 'cloud->device';
 
 // ---------------------------------------------------------------------------
 // ModelAdapter
@@ -33,7 +37,11 @@ export interface ModelRequest {
    * (device-only privacy). Defaults to true.
    */
   allowFallback?: boolean;
+  /** What this call is for, for adapter logging. */
+  label?: CallLabel;
 }
+
+export type CallLabel = 'triage' | 'merged' | 'answer' | 'draft' | 'cascade' | 'warmup';
 
 export interface ModelResponse {
   text: string;
@@ -43,10 +51,25 @@ export interface ModelResponse {
   inputTokens?: number;
   outputTokens?: number;
   latencyMs: number;
+  /** Time to the first chunk of text, when the adapter can measure it. */
+  firstTokenMs?: number;
+}
+
+/** A streamed model call. */
+export interface ModelStream {
+  /** Text chunks as they arrive. */
+  chunks: AsyncIterable<string>;
+  /** The aggregated response, once the stream ends. */
+  response: Promise<ModelResponse>;
 }
 
 export interface ModelAdapter {
   run(side: Side, req: ModelRequest): Promise<ModelResponse>;
+  /**
+   * Optional streamed call. Downshift streams the on-device call so it can route before
+   * the reply is finished. Without it (or if it throws), Downshift falls back to run().
+   */
+  stream?(side: Side, req: ModelRequest): Promise<ModelStream>;
   /**
    * Whether on-device inference can run right now. Downshift caches the answer and
    * calls this only on first use, on refresh, or after an on-device failure.
@@ -77,8 +100,14 @@ export interface DownshiftConfig {
   priceOutputPer1k: number;
   /** Force everything to the cloud (privacy-pinned tasks excepted). */
   deviceKillSwitch: boolean;
-  /** Show a device draft while a cloud reply is in flight (milestone 4). */
+  /** Show a device draft while a cloud reply is in flight. */
   instantDraft: boolean;
+  /** Pre-route to cloud when the input is longer than this many characters. 0 = off. */
+  preRouteMaxChars: number;
+  /** Pre-route to cloud when the input asks at least this many questions. 0 = off. */
+  preRouteMaxQuestions: number;
+  /** Pre-route to cloud when the input contains any of these (case-insensitive). */
+  preRouteKeywords: string[];
 }
 
 /** Synchronous snapshot of the current config. Implementations refresh in the background. */
@@ -148,6 +177,15 @@ export interface TaskDefinition {
   privacy?: Privacy;
   /** Pin every request for this task to one side. */
   route?: Side;
+  /**
+   * Shrinks the context for on-device calls, e.g. a local retriever that keeps only the
+   * facts the message needs. On-device prefill time grows with prompt length, so this is
+   * the main lever on device latency. Cloud calls always get the full context. If it
+   * throws, the full context is used.
+   */
+  deviceContext?: (input: string, context: unknown) => unknown;
+  /** Deterministic formatting applied to every answer and draft, e.g. list layout. */
+  format?: (text: string) => string;
 }
 
 // ---------------------------------------------------------------------------
@@ -161,9 +199,6 @@ export interface TriageSignals {
   /** 1 (trivial) .. 5 (hard). */
   complexity: number;
   sentiment: Sentiment;
-  needsReasoning: boolean;
-  /** 0..1, the model's confidence in its own triage. */
-  confidence: number;
 }
 
 export type TriageOutcome =
@@ -184,9 +219,7 @@ export interface Decision {
   /** Each factor's 0..1 value before weighting. */
   factors: {
     complexity: number;
-    reasoning: number;
     sentiment: number;
-    confidence: number;
     passRate: number;
   };
   thresholdSource: 'default' | 'override';
@@ -202,8 +235,15 @@ export interface CheckReport {
   failed: { check: string; detail: string }[];
 }
 
+/** How the device side classifies: one merged call, or triage then reply. */
+export type RouterMode = 'merged' | 'two-call';
+
 export interface RunResult {
+  /** Matches the `id` on this request's events (route, draft, cascade). */
+  id: number;
   task: string;
+  /** Classification mode used. null when a rule settled the route. */
+  mode: RouterMode | null;
   text: string;
   /** Parsed JSON for tasks with a schema. */
   json?: unknown;
@@ -216,11 +256,30 @@ export interface RunResult {
   latencyMs: number;
   timings: {
     rulesMs: number;
+    /**
+     * Time to a routing decision from the classifying call. two-call: the triage call.
+     * merged: from the start of the device call until its early fields were read.
+     */
     triageMs: number | null;
+    /** From the start of run() to the first visible text (draft or answer). */
+    firstTextMs: number;
+    /** Duration of the call that produced the final answer. */
     executeMs: number;
+    /** Time to first token of the final answer call, when measured. */
+    answerFirstTokenMs: number | null;
     cascadeMs: number | null;
+    /** Time spent waiting for the on-device model, which runs one call at a time. */
+    deviceQueueMs: number;
   };
-  /** Tokens of the final answer call. `estimated` when the backend didn't report them. */
+  /**
+   * Estimated input tokens of the main on-device call (merged, triage, or device answer),
+   * system prompt included. null when no device call decided or answered.
+   */
+  deviceInputTokens: number | null;
+  /**
+   * Tokens of the final answer call, or of the cloud call a device answer replaced (what
+   * the cost estimate is based on). `estimated` when the backend didn't report them.
+   */
   tokens: { input: number; output: number; estimated: boolean };
   /**
    * USD the cloud would have charged for this answer, when it was served on-device.
@@ -232,4 +291,10 @@ export interface RunResult {
   decision: Decision | null;
   /** Check results for the device answer, when one was verified. */
   checks: CheckReport | null;
+  /** The on-device draft shown while a cloud answer was in flight, if any. */
+  draft: string | null;
+  /** Set when the cloud failed (after one retry) and a device answer was used instead. */
+  cloudFallback: { error: string } | null;
+  /** Diagnostics: retries, skipped drafts, dropped draft sentences. */
+  notes: string[];
 }

@@ -39,6 +39,8 @@ export function getFirebase(): FirebaseInit {
     },
     recaptchaEnterpriseSiteKey: env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY!,
     appCheckDebugToken: debugToken,
+    // Only needed when replay protection is on in the console.
+    limitedUseAppCheckTokens: env.VITE_APPCHECK_LIMITED_USE === 'true',
   });
 
   return (cached = {

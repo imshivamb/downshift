@@ -1,14 +1,19 @@
-import type { Route, RunResult, Side } from './types';
+import type { RunResult, Side } from './types';
 
+/** Every event carries the request `id`, which also appears on the RunResult. */
 export interface DownshiftEvents {
-  /** The route is settled and the answer call is about to start. */
-  route: { task: string; side: Side; reason: string };
+  /** The route is settled. */
+  route: { id: number; task: string; side: Side; reason: string };
   /** A device answer failed verification (or errored) and is being rerun on the cloud. */
-  cascade: { task: string; failed: string; deviceText: string | null };
+  cascade: { id: number; task: string; failed: string; deviceText: string | null };
   /** A request finished. Spot-check learning (milestone 5) subscribes here. */
   result: RunResult;
-  /** Instant device draft for a cloud-routed request. Emitted from milestone 4. */
-  draft: { task: string; text: string; route: Route };
+  /**
+   * On-device draft text for a cloud-routed request, emitted repeatedly as it streams
+   * (`done: false`) and once at the end (`done: true`). Drafts can keep arriving after
+   * the result; UIs should ignore drafts for requests that already have a result.
+   */
+  draft: { id: number; task: string; text: string; done: boolean };
 }
 
 export type Listener<T> = (payload: T) => void;

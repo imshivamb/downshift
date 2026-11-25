@@ -3,12 +3,26 @@ import { staticConfig } from './config';
 import { costAvoidedUsd } from './cost';
 import { bucketKey, decide, decisionReason, DEFAULT_WEIGHTS, type DecideWeights } from './decide';
 import { Emitter, type DownshiftEvents, type Listener } from './emitter';
-import { cleanText, formatPrompt } from './prompt';
+import {
+  cleanText,
+  DRAFT_RULES,
+  dropUnsupportedStatusClaims,
+  formatContext,
+  formatPrompt,
+} from './prompt';
 import { applyRules } from './rules';
 import { parseJsonLoose } from './schema';
 import { runChecks, schemaValid } from './checks';
 import { estimateTokens } from './tokens';
-import { buildTriageRequest, DEFAULT_INTENTS, parseTriage } from './triage';
+import {
+  buildMergedRequest,
+  buildTriageRequest,
+  DEFAULT_INTENTS,
+  extractEarlySignals,
+  extractPartialReply,
+  parseMerged,
+  parseTriage,
+} from './triage';
 import type {
   BucketStats,
   CheckReport,
@@ -18,12 +32,16 @@ import type {
   ModelAdapter,
   ModelRequest,
   ModelResponse,
+  ModelStream,
   Route,
+  RouterMode,
   RunResult,
+  ServedBy,
   Side,
   StatsStore,
   TaskDefinition,
   TriageOutcome,
+  TriageSignals,
 } from './types';
 
 export interface CreateDownshiftOptions<T extends Record<string, TaskDefinition>> {
@@ -37,9 +55,16 @@ export interface CreateDownshiftOptions<T extends Record<string, TaskDefinition>
   languageDetector?: LanguageDetector;
   /** Languages the device model handles well. Default ['en']. */
   deviceLanguages?: readonly string[];
-  /** Intents triage can return. */
+  /** Intents classification can return. Short values keep the device output small. */
   intents?: readonly string[];
   weights?: Partial<DecideWeights>;
+  /**
+   * 'merged' (default): one streamed device call returns classification + reply; the
+   * route is decided as soon as the classification fields arrive.
+   * 'two-call': a triage call, then the reply call. Tasks with their own schema always
+   * use two-call.
+   */
+  mode?: RouterMode;
   /** Default: always online. Apps pass () => navigator.onLine. */
   isOnline?: () => boolean;
   /** Clock in ms. Default performance.now. */
@@ -49,6 +74,8 @@ export interface CreateDownshiftOptions<T extends Record<string, TaskDefinition>
 export interface RunRequest {
   input: string;
   context?: unknown;
+  /** Per-request override of the classification mode. */
+  mode?: RouterMode;
 }
 
 export type DownshiftErrorCode = 'unknown-task' | 'device-unavailable' | 'privacy-violation';
@@ -63,19 +90,66 @@ export class DownshiftError extends Error {
   }
 }
 
+export interface WarmUpResult {
+  ok: boolean;
+  ms: number;
+  reason?: string;
+}
+
 export interface Downshift<T extends Record<string, TaskDefinition>> {
   run(task: keyof T & string, req: RunRequest): Promise<RunResult>;
   on<K extends keyof DownshiftEvents>(event: K, listener: Listener<DownshiftEvents[K]>): () => void;
   off<K extends keyof DownshiftEvents>(event: K, listener: Listener<DownshiftEvents[K]>): void;
+  /**
+   * Loads the on-device model with one tiny prompt so the first real request doesn't pay
+   * the cold start. Runs through the normal device queue; never throws.
+   */
+  warmUp(): Promise<WarmUpResult>;
   /** Re-checks on-device availability now and caches the answer. */
   refreshDevice(): Promise<boolean>;
   /** Cached device availability, or null if not checked yet (or invalidated). */
   deviceStatus(): boolean | null;
+  /** True while an on-device call is running or queued. */
+  deviceBusy(): boolean;
   /** Bucket stats, for the dashboard. */
   stats(): Promise<Record<string, BucketStats>>;
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The on-device model runs one call at a time: concurrent Nano calls slow each other
+ * down badly. Calls queue FIFO; the lock is held until a stream fully ends, because the
+ * device keeps generating even if nobody reads the rest.
+ */
+class DeviceQueue {
+  private tail: Promise<unknown> = Promise.resolve();
+  private pending = 0;
+
+  get busy() {
+    return this.pending > 0;
+  }
+
+  run<R>(fn: () => Promise<R>): Promise<R> {
+    this.pending++;
+    const result = this.tail.then(fn);
+    this.tail = result.catch(() => {});
+    return result.finally(() => this.pending--);
+  }
+}
+
+/** The final answer, before it's assembled into a RunResult. */
+interface Answer {
+  res: ModelResponse;
+  text: string;
+  json?: unknown;
+  route: Route;
+  executeMs: number;
+  cascadeMs: number | null;
+  checks: CheckReport | null;
+  doneAt: number;
+  cloudFallback?: { error: string };
+}
 
 export function createDownshift<T extends Record<string, TaskDefinition>>(
   options: CreateDownshiftOptions<T>,
@@ -86,9 +160,12 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
   const weights: DecideWeights = { ...DEFAULT_WEIGHTS, ...options.weights };
   const intents = options.intents ?? DEFAULT_INTENTS;
   const deviceLanguages = options.deviceLanguages ?? ['en'];
+  const defaultMode = options.mode ?? 'merged';
   const isOnline = options.isOnline ?? (() => true);
   const now = options.now ?? (() => performance.now());
   const events = new Emitter<DownshiftEvents>();
+  const queue = new DeviceQueue();
+  let nextId = 1;
 
   // --- Device availability: checked once, cached, re-checked on refresh or failure. ---
   let devicePromise: Promise<boolean> | null = null;
@@ -103,11 +180,73 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     deviceKnown = null;
   };
 
-  async function runTriage(input: string): Promise<TriageOutcome> {
+  /** Per-request accounting shared by the helpers below. */
+  interface Ctx {
+    queueMs: number;
+    notes: string[];
+  }
+
+  /**
+   * One device call through the queue, streamed when the adapter supports it. `onText`
+   * sees the accumulated text after every chunk. If opening the stream fails, falls back
+   * to a plain run(). Device calls never fall back to the cloud inside the adapter:
+   * Downshift handles every fallback itself, explicitly.
+   */
+  function deviceCall(
+    ctx: Ctx,
+    req: ModelRequest,
+    onText?: (acc: string) => void | Promise<void>,
+  ): Promise<ModelResponse> {
+    const queued = now();
+    return queue.run(async () => {
+      ctx.queueMs += now() - queued;
+      const strict = { ...req, allowFallback: false };
+      let stream: ModelStream | null = null;
+      if (adapter.stream) {
+        try {
+          stream = await adapter.stream('device', strict);
+        } catch {
+          stream = null;
+        }
+      }
+      if (!stream) {
+        const res = await adapter.run('device', strict);
+        await onText?.(res.text);
+        return res;
+      }
+      let acc = '';
+      for await (const chunk of stream.chunks) {
+        acc += chunk;
+        await onText?.(acc);
+      }
+      return stream.response;
+    });
+  }
+
+  /**
+   * A cloud call that can't silently fall back to the device: failures surface here.
+   * Retries once. A response the adapter still served on-device counts as a failure.
+   */
+  async function cloudCall(ctx: Ctx, req: ModelRequest): Promise<ModelResponse> {
+    const strict = { ...req, allowFallback: false };
+    const attempt = async () => {
+      const res = await adapter.run('cloud', strict);
+      if (res.servedBy !== 'IN_CLOUD') throw new Error('cloud call was served on-device');
+      return res;
+    };
+    try {
+      return await attempt();
+    } catch (e) {
+      ctx.notes.push(`cloud retry after: ${errorMessage(e)}`);
+      return attempt();
+    }
+  }
+
+  async function runTriage(ctx: Ctx, input: string): Promise<TriageOutcome> {
     const start = now();
     let res: ModelResponse;
     try {
-      res = await adapter.run('device', buildTriageRequest(input, intents));
+      res = await deviceCall(ctx, buildTriageRequest(input, intents));
     } catch (e) {
       invalidateDevice();
       return {
@@ -119,31 +258,113 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       };
     }
     const latencyMs = now() - start;
-    if (res.servedBy === 'IN_CLOUD') invalidateDevice(); // the SDK fell back: Nano is gone
+    if (res.servedBy !== 'ON_DEVICE') invalidateDevice();
     const parsed = parseTriage(res.text, intents);
     return parsed.ok
       ? { valid: true, signals: parsed.signals, raw: res.text, latencyMs, servedBy: res.servedBy }
       : { valid: false, errors: parsed.errors, raw: res.text, latencyMs, servedBy: res.servedBy };
   }
 
+  async function warmUp(): Promise<WarmUpResult> {
+    const start = now();
+    if (!(await deviceAvailable())) return { ok: false, ms: 0, reason: 'device unavailable' };
+    try {
+      await deviceCall(
+        { queueMs: 0, notes: [] },
+        {
+          system: '',
+          prompt: 'Reply with the single word OK.',
+          label: 'warmup',
+        },
+      );
+      return { ok: true, ms: now() - start };
+    } catch (e) {
+      invalidateDevice();
+      return { ok: false, ms: now() - start, reason: errorMessage(e) };
+    }
+  }
+
   async function run(taskName: keyof T & string, req: RunRequest): Promise<RunResult> {
     const def = options.tasks[taskName];
     if (!def) throw new DownshiftError('unknown-task', `Unknown task "${taskName}"`);
+    const id = nextId++;
     const task = def.name ?? taskName;
     const privacy = def.privacy ?? 'normal';
     const config = configSource.get();
     const online = isOnline();
     const start = now();
+    const ctx: Ctx = { queueMs: 0, notes: [] };
+    const format = (text: string) => (def.format ? def.format(text) : text);
+    const finalText = (raw: string) => (def.schema ? raw.trim() : format(cleanText(raw)));
 
-    const request: ModelRequest = {
+    // Cloud calls get the full context; device calls may get a smaller one (prefill is
+    // the main cost of on-device latency).
+    let deviceContext: unknown = req.context;
+    if (def.deviceContext) {
+      try {
+        deviceContext = def.deviceContext(req.input, req.context);
+      } catch {
+        deviceContext = req.context;
+      }
+    }
+    const schemaPart = def.schema ? { schema: def.schema } : {};
+    const cloudRequest: ModelRequest = {
       system: def.system,
       prompt: formatPrompt(req.input, req.context),
-      allowFallback: privacy !== 'device-only',
-      ...(def.schema ? { schema: def.schema } : {}),
+      label: 'answer',
+      ...schemaPart,
     };
-    const promptTokens = estimateTokens(`${request.system}\n${request.prompt}`);
+    const deviceRequest: ModelRequest = {
+      system: def.system,
+      prompt: formatPrompt(req.input, deviceContext),
+      label: 'answer',
+      ...schemaPart,
+    };
+    const tokensOf = (r: ModelRequest) => estimateTokens(`${r.system}\n${r.prompt}`);
+    const promptTokens = tokensOf(deviceRequest);
+    let deviceInputTokens: number | null = null;
 
-    // Stage 1: rules.
+    // --- Drafts: on-device text shown while a cloud answer is in flight. ---
+    const draftSources = [req.input, formatContext(deviceContext) ?? ''];
+    const draft = { text: null as string | null, firstAt: null as number | null };
+    const emitDraft = (raw: string, done: boolean) => {
+      const cleaned = dropUnsupportedStatusClaims(cleanText(raw), draftSources);
+      if (done && cleaned.dropped.length) {
+        ctx.notes.push(`draft sentences dropped: ${cleaned.dropped.join(' | ')}`);
+      }
+      const text = format(cleaned.text);
+      if (!text || (!done && text === draft.text)) return;
+      draft.text = text;
+      draft.firstAt ??= now();
+      events.emit('draft', { id, task, text, done });
+    };
+    /** Starts a plain device draft; resolves to its final text (null if skipped/failed). */
+    let draftDone: Promise<string | null> = Promise.resolve(null);
+    const startPlainDraft = () => {
+      if (!config.instantDraft || privacy !== 'normal') return;
+      if (queue.busy) {
+        ctx.notes.push('draft skipped: on-device model busy');
+        return;
+      }
+      const draftReq: ModelRequest = {
+        system: `${def.system}\n${DRAFT_RULES}`,
+        prompt: deviceRequest.prompt,
+        label: 'draft',
+      };
+      draftDone = deviceCall(ctx, draftReq, (acc) => emitDraft(acc, false)).then(
+        (res) => {
+          emitDraft(res.text, true);
+          return draft.text;
+        },
+        (e: unknown) => {
+          invalidateDevice(); // a failed draft never fails the request
+          ctx.notes.push(`draft failed: ${errorMessage(e)}`);
+          return null;
+        },
+      );
+    };
+
+    // --- Stage 1: rules. ---
     const rule = await applyRules({
       privacy,
       pinned: def.route,
@@ -157,24 +378,6 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     });
     const rulesMs = now() - start;
 
-    // Stages 2-3: triage and decide, only when no rule settled the route.
-    let side: Side;
-    let reason: string;
-    let triage: TriageOutcome | null = null;
-    let decision: Decision | null = null;
-    let bucket: string | null = null;
-    if (rule) {
-      side = rule.side;
-      reason = rule.reason;
-    } else {
-      triage = await runTriage(req.input);
-      const signals = triage.valid ? triage.signals : null;
-      bucket = bucketKey(task, signals);
-      decision = decide(task, signals, await statsStore.get(bucket), config, weights);
-      side = decision.side;
-      reason = decisionReason(decision, signals);
-    }
-
     if (privacy === 'device-only' && !(await deviceAvailable())) {
       throw new DownshiftError(
         'device-unavailable',
@@ -182,96 +385,306 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       );
     }
 
-    events.emit('route', { task, side, reason });
+    let side: Side;
+    let reason: string;
+    let mode: RouterMode | null = null;
+    let triage: TriageOutcome | null = null;
+    let decision: Decision | null = null;
+    let bucket: string | null = null;
+    let answer: Answer;
 
-    // Stage 4: execute.
-    // Milestone 4 hook: when side === 'cloud' and config.instantDraft, start a device
-    // draft in parallel here and emit 'draft'.
-    let route: Route = side;
-    const execStart = now();
-    let res: ModelResponse;
-    let checks: CheckReport | null = null;
-    let cascadeMs: number | null = null;
-    let executeMs: number;
+    const finish = (
+      res: ModelResponse,
+      route: Route,
+      executeMs: number,
+      cascadeMs: number | null,
+      checks: CheckReport | null,
+      text?: string,
+    ): Answer => {
+      const out = text ?? finalText(res.text);
+      const parsed = def.schema ? parseJsonLoose(out) : null;
+      return {
+        res,
+        text: out,
+        ...(parsed?.ok ? { json: parsed.value } : {}),
+        route,
+        executeMs,
+        cascadeMs,
+        checks,
+        doneAt: now(),
+      };
+    };
+
+    const verify = (text: string): CheckReport => {
+      const parsed = def.schema ? parseJsonLoose(text) : null;
+      return runChecks([...(def.schema ? [schemaValid(def.schema)] : []), ...(def.checks ?? [])], {
+        text,
+        ...(parsed?.ok ? { json: parsed.value } : {}),
+        input: req.input,
+        context: req.context,
+        task,
+      });
+    };
 
     const cascade = async (failed: string, deviceText: string | null) => {
-      events.emit('cascade', { task, failed, deviceText });
+      events.emit('cascade', { id, task, failed, deviceText });
       const cascadeStart = now();
-      const cloudRes = await adapter.run('cloud', { ...request, allowFallback: true });
-      cascadeMs = now() - cascadeStart;
-      route = 'device->cloud';
+      const res = await cloudCall(ctx, { ...cloudRequest, label: 'cascade' });
       reason = `cascade:${failed}`;
-      return cloudRes;
+      return { res, cascadeMs: now() - cascadeStart };
     };
 
-    try {
-      res = await adapter.run(side, request);
-      executeMs = now() - execStart;
-    } catch (e) {
-      executeMs = now() - execStart;
-      if (side !== 'device' || privacy === 'device-only' || !online) throw e;
-      invalidateDevice();
-      res = await cascade('device-error', null);
-    }
-
-    if (route === 'device' && res.servedBy === 'IN_CLOUD') {
-      invalidateDevice();
-      if (privacy === 'device-only') {
-        throw new DownshiftError(
-          'privacy-violation',
-          `Device-only task "${task}" was served in the cloud; check the adapter's fallback setting`,
-        );
+    /**
+     * The cloud failed twice: answer on-device, explicitly, and say so. Uses the device
+     * text we already have when there is one (a finished draft), else a device call.
+     */
+    const cloudFallback = async (error: unknown, execStart: number, existing: string | null) => {
+      // The kill switch means "don't trust the device": fail rather than use it.
+      if (privacy !== 'normal' || config.deviceKillSwitch || !(await deviceAvailable())) {
+        throw error;
       }
-    }
+      ctx.notes.push(`cloud failed, answered on-device: ${errorMessage(error)}`);
+      let res: ModelResponse;
+      if (existing) {
+        res = { text: existing, servedBy: 'ON_DEVICE', latencyMs: 0 };
+      } else {
+        res = await deviceCall(ctx, deviceRequest);
+      }
+      const text = existing ?? finalText(res.text);
+      const answer = finish(res, 'cloud->device', now() - execStart, null, verify(text), text);
+      answer.cloudFallback = { error: errorMessage(error) };
+      return answer;
+    };
 
-    // Stage 5: verify device answers; cascade to cloud on failure.
-    if (route === 'device' && res.servedBy === 'ON_DEVICE') {
-      const text = def.schema ? res.text.trim() : cleanText(res.text);
-      const parsed = def.schema ? parseJsonLoose(text) : null;
-      checks = runChecks(
-        [...(def.schema ? [schemaValid(def.schema)] : []), ...(def.checks ?? [])],
-        {
-          text,
-          ...(parsed?.ok ? { json: parsed.value } : {}),
-          input: req.input,
-          context: req.context,
-          task,
-        },
-      );
+    /** Stages 4-5 for a settled side: execute, then verify device answers. */
+    const execute = async (chosen: Side): Promise<Answer> => {
+      const execStart = now();
+      if (chosen === 'cloud') {
+        try {
+          const res = await cloudCall(ctx, cloudRequest);
+          return finish(res, 'cloud', now() - execStart, null, null);
+        } catch (e) {
+          return cloudFallback(e, execStart, await draftDone);
+        }
+      }
+      deviceInputTokens ??= tokensOf(deviceRequest);
+      let res: ModelResponse;
+      try {
+        res = await deviceCall(ctx, deviceRequest);
+      } catch (e) {
+        if (privacy === 'device-only' || !online) throw e;
+        invalidateDevice();
+        const c = await cascade('device-error', null);
+        return finish(c.res, 'device->cloud', now() - execStart, c.cascadeMs, null);
+      }
+      const executeMs = now() - execStart;
+      if (res.servedBy !== 'ON_DEVICE') {
+        // The adapter ignored allowFallback: false. Never accept that for private tasks.
+        invalidateDevice();
+        if (privacy === 'device-only') {
+          throw new DownshiftError(
+            'privacy-violation',
+            `Device-only task "${task}" was served in the cloud; check the adapter's fallback setting`,
+          );
+        }
+        return finish(res, 'device', executeMs, null, null);
+      }
+      const text = finalText(res.text);
+      const checks = verify(text);
       // Device-only never leaves the device; offline can't reach the cloud.
       if (!checks.passed && privacy !== 'device-only' && online) {
-        res = await cascade(checks.failed[0]!.check, text);
+        const c = await cascade(checks.failed[0]!.check, text);
+        return finish(c.res, 'device->cloud', executeMs, c.cascadeMs, checks);
       }
-    }
-
-    const text = def.schema ? res.text.trim() : cleanText(res.text);
-    let json: unknown;
-    if (def.schema) {
-      const parsed = parseJsonLoose(text);
-      if (parsed.ok) json = parsed.value;
-    }
-    const estimated = res.inputTokens === undefined || res.outputTokens === undefined;
-    const tokens = {
-      input: res.inputTokens ?? estimateTokens(`${request.system}\n${request.prompt}`),
-      output: res.outputTokens ?? estimateTokens(res.text),
-      estimated,
+      return finish(res, 'device', executeMs, null, checks, text);
     };
 
+    const settleDecision = async (signals: TriageSignals | null) => {
+      bucket = bucketKey(task, signals);
+      decision = decide(task, signals, await statsStore.get(bucket), config, weights);
+      side = decision.side;
+      reason = decisionReason(decision, signals);
+      events.emit('route', { id, task, side, reason });
+    };
+
+    /**
+     * merged: one streamed device call returns { classification..., reply }. As soon as
+     * the classification fields arrive, decide. Cloud: start the cloud call right away
+     * and keep streaming Nano's reply as the draft. Device: finish, verify, maybe cascade.
+     */
+    const runMerged = async (): Promise<Answer> => {
+      const mergedReq = buildMergedRequest(deviceRequest, intents);
+      deviceInputTokens = tokensOf(mergedReq);
+      const devStart = now();
+      let settled = false;
+      let cloud: Promise<ModelResponse> | null = null;
+      let cloudStart = 0;
+      let resolveDecided!: () => void;
+      const decided = new Promise<void>((r) => (resolveDecided = r));
+
+      const settle = async (
+        signals: TriageSignals | null,
+        raw: string | null,
+        errors: string[],
+        servedBy: ServedBy | null,
+      ) => {
+        settled = true; // callers check `settled` first, so this runs once
+        const latencyMs = now() - devStart;
+        triage = signals
+          ? { valid: true, signals, raw: raw ?? '', latencyMs, servedBy: servedBy ?? 'ON_DEVICE' }
+          : { valid: false, errors, raw, latencyMs, servedBy };
+        await settleDecision(signals);
+        if (side === 'cloud') {
+          cloudStart = now();
+          cloud = cloudCall(ctx, cloudRequest);
+          cloud.catch(() => {}); // awaited below; avoid an unhandled rejection meanwhile
+        }
+        resolveDecided();
+      };
+
+      const device = deviceCall(ctx, mergedReq, async (acc) => {
+        if (!settled) {
+          const early = extractEarlySignals(acc, intents);
+          if (early) await settle(early, null, [], null);
+        }
+        if (settled && side === 'cloud') {
+          const partial = extractPartialReply(acc);
+          if (partial) emitDraft(partial, false);
+        }
+      }).then(
+        async (res) => {
+          const parsed = parseMerged(res.text, intents);
+          if (!settled) {
+            await settle(
+              parsed.ok ? parsed.signals : null,
+              res.text,
+              parsed.ok ? [] : parsed.errors,
+              res.servedBy,
+            );
+          } else if (triage) {
+            triage = { ...triage, raw: res.text, servedBy: res.servedBy } as TriageOutcome;
+          }
+          if (side === 'cloud') {
+            const text = parsed.ok ? parsed.reply : extractPartialReply(res.text);
+            if (text) emitDraft(text, true);
+          }
+          return { res, parsed, doneAt: now() };
+        },
+        async (e: unknown) => {
+          invalidateDevice();
+          if (!settled) await settle(null, null, [`error: ${errorMessage(e)}`], null);
+          throw e;
+        },
+      );
+      device.catch(() => {}); // on cloud routes nobody may await the draft
+
+      await decided;
+
+      if (side === 'cloud') {
+        try {
+          const res = await cloud!;
+          return finish(res, 'cloud', now() - cloudStart, null, null);
+        } catch (e) {
+          // Nano's own reply from this same call is the explicit fallback answer.
+          const out = await device.catch(() => null);
+          const existing = out?.parsed.ok ? finalText(out.parsed.reply) : null;
+          return cloudFallback(e, cloudStart, existing);
+        }
+      }
+
+      // Device route: wait for the full reply, then verify.
+      let out: Awaited<typeof device>;
+      try {
+        out = await device;
+      } catch {
+        const c = await cascade('device-error', null);
+        return finish(c.res, 'device->cloud', now() - devStart, c.cascadeMs, null);
+      }
+      const executeMs = out.doneAt - devStart;
+      if (!out.parsed.ok) {
+        const checks = {
+          passed: false,
+          failed: [{ check: 'schema', detail: out.parsed.errors.join('; ') }],
+        };
+        const c = await cascade('schema', out.res.text);
+        return finish(c.res, 'device->cloud', executeMs, c.cascadeMs, checks);
+      }
+      const text = finalText(out.parsed.reply);
+      if (out.res.servedBy !== 'ON_DEVICE') {
+        // The adapter ignored allowFallback: false; report where it really ran.
+        invalidateDevice();
+        return finish({ ...out.res, text }, 'device', executeMs, null, null, text);
+      }
+      const checks = verify(text);
+      if (!checks.passed) {
+        const c = await cascade(checks.failed[0]!.check, text);
+        return finish(c.res, 'device->cloud', executeMs, c.cascadeMs, checks);
+      }
+      // Token counts for cost: what a cloud call for this reply would have used.
+      const res: ModelResponse = { ...out.res, text };
+      delete res.inputTokens;
+      delete res.outputTokens;
+      return finish(res, 'device', executeMs, null, checks, text);
+    };
+
+    if (rule) {
+      // --- A rule settled the route. Hard pre-routes still get a device draft. ---
+      side = rule.side;
+      reason = rule.reason;
+      events.emit('route', { id, task, side, reason });
+      if (side === 'cloud' && rule.draft) startPlainDraft();
+      answer = await execute(side);
+    } else if ((req.mode ?? defaultMode) === 'two-call' || def.schema) {
+      // --- two-call: triage, decide, then the answer call. ---
+      mode = 'two-call';
+      triage = await runTriage(ctx, req.input);
+      deviceInputTokens = tokensOf(buildTriageRequest(req.input, intents));
+      await settleDecision(triage.valid ? triage.signals : null);
+      if (side! === 'cloud') startPlainDraft();
+      answer = await execute(side!);
+    } else {
+      mode = 'merged';
+      answer = await runMerged();
+    }
+
+    const estimated = answer.res.inputTokens === undefined || answer.res.outputTokens === undefined;
+    const tokens = {
+      // A device answer is priced as the cloud call it replaced (full context).
+      input: answer.res.inputTokens ?? tokensOf(cloudRequest),
+      output: answer.res.outputTokens ?? estimateTokens(answer.text),
+      estimated,
+    };
+    const firstAt = draft.firstAt !== null ? Math.min(draft.firstAt, answer.doneAt) : answer.doneAt;
+
     const result: RunResult = {
+      id,
       task,
-      text,
-      ...(json !== undefined ? { json } : {}),
-      route,
-      reason,
-      servedBy: res.servedBy,
+      mode,
+      text: answer.text,
+      ...(answer.json !== undefined ? { json: answer.json } : {}),
+      route: answer.route,
+      reason: reason!,
+      servedBy: answer.res.servedBy,
       latencyMs: now() - start,
-      timings: { rulesMs, triageMs: triage?.latencyMs ?? null, executeMs, cascadeMs },
+      timings: {
+        rulesMs,
+        triageMs: (triage as TriageOutcome | null)?.latencyMs ?? null,
+        firstTextMs: firstAt - start,
+        executeMs: answer.executeMs,
+        answerFirstTokenMs: answer.res.firstTokenMs ?? null,
+        cascadeMs: answer.cascadeMs,
+        deviceQueueMs: ctx.queueMs,
+      },
       tokens,
-      costAvoidedUsd: costAvoidedUsd(res.servedBy === 'ON_DEVICE', tokens, config),
+      costAvoidedUsd: costAvoidedUsd(answer.res.servedBy === 'ON_DEVICE', tokens, config),
+      deviceInputTokens,
       bucket,
       triage,
       decision,
-      checks,
+      checks: answer.checks,
+      draft: answer.route === 'device' || answer.route === 'device->cloud' ? null : draft.text,
+      cloudFallback: answer.cloudFallback ?? null,
+      notes: ctx.notes,
     };
     events.emit('result', result);
     return result;
@@ -281,11 +694,13 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     run,
     on: (event, listener) => events.on(event, listener),
     off: (event, listener) => events.off(event, listener),
+    warmUp,
     refreshDevice: () => {
       invalidateDevice();
       return deviceAvailable();
     },
     deviceStatus: () => deviceKnown,
+    deviceBusy: () => queue.busy,
     stats: () => statsStore.all(),
   };
 }

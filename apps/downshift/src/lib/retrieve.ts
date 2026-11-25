@@ -1,0 +1,129 @@
+import {
+  CATALOG,
+  DELIVERY_DAYS,
+  deliveryTierOf,
+  inr,
+  mentionedProducts,
+  POLICIES,
+  SIZE_CHART,
+  SIZES,
+  type Measure,
+  type Product,
+  type Size,
+} from './shop';
+
+/**
+ * Tiny local retriever for on-device calls. On-device latency is dominated by prompt
+ * prefill, so instead of the whole shop brain, Nano gets only the product rows the
+ * message mentions and the policy lines its topics need. Cloud calls keep the full facts.
+ */
+
+export type Topic = 'sizing' | 'care' | 'shipping' | 'payment' | 'returns' | 'damaged' | 'orders';
+
+const TOPICS: Record<Topic, RegExp> = {
+  sizing:
+    /\b(which size|what size|size (should|chart)|should i (take|get|order|pick|go)|between sizes|fits?|fitting|bust|chest|waist|hips?|measure\w*|inch\w*)\b/i,
+  care: /\b(wash\w*|fade\w*|shrink\w*|bleed\w*|care|dry ?clean\w*|iron\w*|dhul\w*)\b|colou?r (run|stay)/i,
+  shipping:
+    /\b(deliver\w*|ship\w*|dispatch\w*|reach\w*|arriv\w*|courier|track\w*|how long|when will|kab)\b/i,
+  payment: /\b(cod|cash on delivery|upi|cards?|pay\w*)\b/i,
+  returns: /\b(return\w*|exchang\w*|refund\w*|replace\w*|money back)\b/i,
+  damaged:
+    /\b(damag\w*|defect\w*|torn|tear|stitch\w*|silai|holes?|faulty|broken)\b|wrong (size|item|colou?r)|different from the photo/i,
+  orders: /\b(cancel\w*|modify|change (my|the) order|add (a |an |the )?\w+ to)\b/i,
+};
+
+export function topicsOf(input: string): Topic[] {
+  return (Object.keys(TOPICS) as Topic[]).filter((t) => TOPICS[t].test(input));
+}
+
+const stockLine = (p: Product) =>
+  Object.entries(p.stock)
+    .map(([size, n]) => (n > 0 ? `${size} ${n}` : `${size} sold out`))
+    .join(', ');
+
+function productLine(p: Product, topics: Topic[]): string {
+  let line = `- ${p.name}: ${inr(p.priceInr)}. Stock: ${stockLine(p)}.`;
+  if (topics.includes('sizing')) line += ` Fit: ${p.fit}`;
+  if (topics.includes('care')) line += ` Care: ${p.care}`;
+  return line;
+}
+
+const sizeChartLine = () =>
+  'Size chart (bust/waist/hip, inches): ' +
+  SIZES.map((s) => `${s} ${SIZE_CHART[s].bust}/${SIZE_CHART[s].waist}/${SIZE_CHART[s].hip}`).join(
+    ', ',
+  ) +
+  '.';
+
+/** Compact facts for one message. */
+export function retrieveFacts(input: string): string {
+  const topics = topicsOf(input);
+  const products = mentionedProducts(input);
+  const lines: string[] = [];
+
+  if (products.length) {
+    lines.push('Products:', ...products.map((p) => productLine(p, topics)));
+  } else {
+    // Nothing named: a one-line catalog so the reply can still point somewhere.
+    lines.push(`Products: ${CATALOG.map((p) => `${p.name} ${inr(p.priceInr)}`).join('; ')}.`);
+  }
+  if (topics.includes('sizing')) lines.push(sizeChartLine());
+  if (topics.includes('shipping')) lines.push(shippingLine(input));
+  if (topics.includes('payment')) lines.push(`Payment: ${POLICIES.payment}`);
+  if (topics.includes('returns')) lines.push(`Returns: ${POLICIES.returns}`);
+  if (topics.includes('damaged')) lines.push(`Damaged items: ${POLICIES.damaged}`);
+  if (topics.includes('orders')) lines.push(`Orders: ${POLICIES.orders}`);
+  return lines.join('\n');
+}
+
+/**
+ * When the message names a city, state its delivery time outright instead of making the
+ * model work out whether it's a metro. Otherwise give both tiers.
+ */
+function shippingLine(input: string): string {
+  const t = deliveryTierOf(input);
+  if (!t) {
+    return (
+      `Shipping: Dispatch in 1-2 days. Delivery ${DELIVERY_DAYS.metro} business days to metro ` +
+      `cities, ${DELIVERY_DAYS.other} elsewhere. Free shipping over ₹1,500, otherwise ₹80.`
+    );
+  }
+  const label = t.tier === 'metro' ? 'metro city' : 'non-metro city';
+  return (
+    `Shipping: Dispatch in 1-2 days. Delivery to ${t.city} (${label}): ` +
+    `${DELIVERY_DAYS[t.tier]} business days. Free shipping over ₹1,500, otherwise ₹80.`
+  );
+}
+
+// --- Size logic, shared with the size-answer check. ---
+
+const MEASURE_ALIASES: Record<string, Measure> = {
+  bust: 'bust',
+  chest: 'bust',
+  waist: 'waist',
+  hip: 'hip',
+  hips: 'hip',
+};
+
+/** A body measurement stated in the message, e.g. "36 bust" or "waist is 30". */
+export function measurementOf(input: string): { measure: Measure; value: number } | null {
+  const m =
+    /(\d{2}(?:\.\d)?)\s*(?:"|in(?:ch(?:es)?)?)?\s*(bust|chest|waist|hips?)\b/i.exec(input) ??
+    /\b(bust|chest|waist|hips?)\s*(?:is|of|size|:|-)?\s*(\d{2}(?:\.\d)?)/i.exec(input);
+  if (!m) return null;
+  const [value, word] = /\d/.test(m[1]!) ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
+  return { measure: MEASURE_ALIASES[word.toLowerCase()]!, value: Number(value) };
+}
+
+/** Smallest size whose chart measurement fits the customer's. */
+export function sizeFor(measure: Measure, value: number): Size | null {
+  return SIZES.find((s) => SIZE_CHART[s][measure] >= value) ?? null;
+}
+
+/** The size to suggest when `size` is sold out: next larger in stock, else next smaller. */
+export function alternativeSize(p: Product, size: Size): Size | null {
+  const i = SIZES.indexOf(size);
+  const inStock = (s: Size) => (p.stock[s] ?? 0) > 0;
+  return SIZES.slice(i + 1).find(inStock) ?? [...SIZES.slice(0, i)].reverse().find(inStock) ?? null;
+}

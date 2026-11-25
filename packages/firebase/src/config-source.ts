@@ -24,6 +24,9 @@ export const RC_KEYS = {
   priceOutputPer1k: 'ds_price_output_per_1k',
   deviceKillSwitch: 'ds_device_kill_switch',
   instantDraft: 'ds_instant_draft',
+  preRouteMaxChars: 'ds_preroute_max_chars',
+  preRouteMaxQuestions: 'ds_preroute_max_questions',
+  preRouteKeywords: 'ds_preroute_keywords',
 } as const satisfies Record<keyof DownshiftConfig, string>;
 
 export interface RemoteConfigSource extends ConfigSource {
@@ -32,6 +35,10 @@ export interface RemoteConfigSource extends ConfigSource {
   cloudModel(): string;
   /** `ds_grader_model`, for spot-checks (milestone 5). */
   graderModel(): string;
+  /** `ds_cloud_thinking`: '', 'minimal', 'low', 'medium', 'high', 'off' or a budget. */
+  cloudThinking(): string;
+  /** `ds_cloud_hedge_ms`: start a duplicate cloud request after this long without progress. */
+  cloudHedgeMs(): number;
   /** Fetches and activates new values. Returns false if the fetch failed. */
   refresh(): Promise<boolean>;
   /** The last fetch error, if any. Defaults stay in effect when fetching fails. */
@@ -40,11 +47,11 @@ export interface RemoteConfigSource extends ConfigSource {
   readonly ready: Promise<boolean>;
 }
 
-function parseOverrides(raw: string): unknown {
+function parseJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
-    return {};
+    return undefined; // resolveConfig falls back to the default
   }
 }
 
@@ -77,8 +84,13 @@ export async function createRemoteConfigSource(
     [RC_KEYS.priceOutputPer1k]: DEFAULT_CONFIG.priceOutputPer1k,
     [RC_KEYS.deviceKillSwitch]: DEFAULT_CONFIG.deviceKillSwitch,
     [RC_KEYS.instantDraft]: DEFAULT_CONFIG.instantDraft,
+    [RC_KEYS.preRouteMaxChars]: DEFAULT_CONFIG.preRouteMaxChars,
+    [RC_KEYS.preRouteMaxQuestions]: DEFAULT_CONFIG.preRouteMaxQuestions,
+    [RC_KEYS.preRouteKeywords]: JSON.stringify(DEFAULT_CONFIG.preRouteKeywords),
     ds_cloud_model: '',
     ds_grader_model: '',
+    ds_cloud_thinking: 'minimal',
+    ds_cloud_hedge_ms: 2500,
   };
 
   let lastError: unknown = null;
@@ -112,10 +124,15 @@ export async function createRemoteConfigSource(
     ready,
     cloudModel: () => getValue(rc, 'ds_cloud_model').asString().trim(),
     graderModel: () => getValue(rc, 'ds_grader_model').asString().trim(),
+    cloudThinking: () => getValue(rc, 'ds_cloud_thinking').asString().trim(),
+    cloudHedgeMs: () => {
+      const v = getValue(rc, 'ds_cloud_hedge_ms').asNumber();
+      return Number.isFinite(v) && v >= 0 ? v : 2500;
+    },
     get: () =>
       resolveConfig({
         thresholdDefault: num(RC_KEYS.thresholdDefault),
-        thresholdOverrides: parseOverrides(getValue(rc, RC_KEYS.thresholdOverrides).asString()),
+        thresholdOverrides: parseJson(getValue(rc, RC_KEYS.thresholdOverrides).asString()),
         spotCheckRate: num(RC_KEYS.spotCheckRate),
         targetPassRate: num(RC_KEYS.targetPassRate),
         maxDeviceInputTokens: num(RC_KEYS.maxDeviceInputTokens),
@@ -123,6 +140,9 @@ export async function createRemoteConfigSource(
         priceOutputPer1k: num(RC_KEYS.priceOutputPer1k),
         deviceKillSwitch: bool(RC_KEYS.deviceKillSwitch),
         instantDraft: bool(RC_KEYS.instantDraft),
+        preRouteMaxChars: num(RC_KEYS.preRouteMaxChars),
+        preRouteMaxQuestions: num(RC_KEYS.preRouteMaxQuestions),
+        preRouteKeywords: parseJson(getValue(rc, RC_KEYS.preRouteKeywords).asString()),
       }),
   };
 }

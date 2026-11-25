@@ -16,8 +16,6 @@ const sig = (over: Partial<TriageSignals> = {}): TriageSignals => ({
   intent: 'question',
   complexity: 1,
   sentiment: 'neutral',
-  needsReasoning: false,
-  confidence: 0.9,
   ...over,
 });
 const cfg = (over: Partial<DownshiftConfig> = {}): DownshiftConfig => ({
@@ -36,27 +34,22 @@ describe('decide', () => {
   it('sends an easy, confident message to the device', () => {
     const d = decide('reply', sig(), undefined, cfg());
     expect(d.side).toBe('device');
-    expect(d.score).toBeCloseTo(0.904, 3);
+    expect(d.score).toBeCloseTo(0.96, 3);
     expect(d.threshold).toBe(0.6);
     expect(d.thresholdSource).toBe('default');
   });
 
   it('sends a hard, negative message to the cloud', () => {
-    const d = decide(
-      'reply',
-      sig({ complexity: 5, sentiment: 'negative', needsReasoning: true }),
-      undefined,
-      cfg(),
-    );
+    const d = decide('reply', sig({ complexity: 5, sentiment: 'negative' }), undefined, cfg());
     expect(d.side).toBe('cloud');
-    expect(d.factors).toMatchObject({ complexity: 0, reasoning: 0, sentiment: 0 });
+    expect(d.factors).toMatchObject({ complexity: 0, sentiment: 0 });
   });
 
-  it('treats missing triage as low confidence and leans cloud', () => {
+  it('treats missing triage as unsure and leans cloud', () => {
     const d = decide('reply', null, undefined, cfg());
     expect(d.side).toBe('cloud');
     expect(d.bucket).toBe('reply:unknown:0');
-    expect(d.factors.confidence).toBe(0);
+    expect(d.score).toBeCloseTo(0.8 * 0.3 + 0.2 * 0.8);
   });
 
   it('routes exactly-at-threshold to device and just-below to cloud', () => {
@@ -92,9 +85,20 @@ describe('decide', () => {
     expect([1, 2, 3, 4, 5].map(f)).toEqual([1, 0.85, 0.55, 0.2, 0]);
     expect(f(9)).toBe(0);
     expect(decide('reply', sig({ complexity: 4 }), undefined, cfg()).side).toBe('cloud');
-    expect(decide('reply', sig({ complexity: 3, confidence: 0.8 }), undefined, cfg()).side).toBe(
-      'device',
-    );
+    expect(decide('reply', sig({ complexity: 3 }), undefined, cfg()).side).toBe('device');
+  });
+
+  it('sends simple policy lookups (complexity 3, neutral, confident) to the device', () => {
+    const d = decide('reply', sig({ complexity: 3 }), undefined, cfg());
+    expect(d.side).toBe('device');
+    expect(d.score).toBeCloseTo(0.69, 3);
+  });
+
+  it('lets a bucket that keeps failing spot-checks move even confident easy messages to cloud', () => {
+    const failing = { n: 40, passes: 4, updatedAt: 0 };
+    const d = decide('reply', sig(), failing, cfg());
+    expect(d.learnedAdjustment).toBe(0.35);
+    expect(d.side).toBe('cloud');
   });
 
   it('accepts custom weights', () => {
@@ -119,7 +123,7 @@ describe('per-bucket overrides', () => {
   });
 
   it('can flip a decision for one bucket only', () => {
-    const c = cfg({ thresholdOverrides: { 'reply:question:1': 0.95 } });
+    const c = cfg({ thresholdOverrides: { 'reply:question:1': 0.97 } });
     expect(decide('reply', sig(), undefined, c).side).toBe('cloud');
     expect(decide('reply', sig({ intent: 'other' }), undefined, c).side).toBe('device');
   });
@@ -134,9 +138,9 @@ describe('learning helpers', () => {
   it('does not adjust below minSamples, raises weak and lowers strong buckets', () => {
     expect(learnedAdjustment(undefined, 0.9)).toBe(0);
     expect(learnedAdjustment({ n: 9, passes: 0, updatedAt: 0 }, 0.9)).toBe(0);
-    expect(learnedAdjustment({ n: 20, passes: 0, updatedAt: 0 }, 0.9)).toBe(0.2);
+    expect(learnedAdjustment({ n: 20, passes: 0, updatedAt: 0 }, 0.9)).toBe(0.35);
     expect(learnedAdjustment({ n: 20, passes: 20, updatedAt: 0 }, 0.9)).toBeCloseTo(-0.05);
-    expect(learnedAdjustment({ n: 20, passes: 20, updatedAt: 0 }, 0.1)).toBe(-0.2);
+    expect(learnedAdjustment({ n: 20, passes: 20, updatedAt: 0 }, 0.1)).toBe(-0.35);
   });
 });
 
@@ -146,16 +150,15 @@ describe('decisionReason', () => {
 
   it('explains each outcome', () => {
     expect(reason(null)).toBe('triage:invalid');
-    expect(reason(sig())).toBe('triage:score=0.90>=0.60');
+    expect(reason(sig())).toBe('triage:score=0.96>=0.60');
     expect(reason(sig({ complexity: 4 }))).toBe('triage:complexity=4');
-    expect(reason(sig({ complexity: 2, needsReasoning: true, sentiment: 'negative' }))).toBe(
-      'triage:needs-reasoning',
-    );
+    expect(reason(sig({ complexity: 2, sentiment: 'negative' }))).toBe('triage:score=0.67>=0.60');
     expect(reason(sig({ complexity: 3, sentiment: 'negative' }))).toBe('triage:sentiment=negative');
-    expect(reason(sig({ complexity: 2, confidence: 0.1 }))).toBe('triage:confidence=0.10');
     expect(
       reason(sig({ complexity: 2 }), cfg({ thresholdOverrides: { 'reply:question': 0.9 } })),
     ).toBe('bucket:threshold=0.90');
-    expect(reason(sig({ complexity: 3, confidence: 0.5 }))).toBe('triage:score=0.58<0.60');
+    expect(reason(sig({ complexity: 3 }), cfg({ thresholdDefault: 0.8 }))).toBe(
+      'triage:score=0.69<0.80',
+    );
   });
 });
