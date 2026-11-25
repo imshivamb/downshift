@@ -11,14 +11,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
  */
 export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
   const live = useApp((s) => s.live);
-  const replies = messages.flatMap((m) => (m.reply ? [m.reply] : []));
-  const handled = replies.length;
-  const onDevice = replies.filter((r) => r.servedBy === 'ON_DEVICE').length;
+  const replies = messages.flatMap((m) => (m.reply && !m.spam ? [m.reply] : []));
+  // Spam is handled on this laptop too: screened, with no reply and no cloud call.
+  const screened = messages.filter((m) => m.spam).length;
+  const handled = replies.length + screened;
+  const onDevice = replies.filter((r) => r.servedBy === 'ON_DEVICE').length + screened;
   const cloudCalls = replies.filter(
     (r) => r.route === 'cloud' || r.route === 'device->cloud',
   ).length;
-  const avgMs = handled ? replies.reduce((a, r) => a + r.latencyMs, 0) / handled : null;
-  const avgFirstMs = handled ? replies.reduce((a, r) => a + r.firstTextMs, 0) / handled : null;
+  const n = replies.length;
+  const avgMs = n ? replies.reduce((a, r) => a + r.latencyMs, 0) / n : null;
+  const avgFirstMs = n ? replies.reduce((a, r) => a + r.firstTextMs, 0) / n : null;
   const pct = handled ? Math.round((onDevice / handled) * 100) : null;
 
   const ordered = [...messages].sort((a, b) => a.seq - b.seq);
@@ -63,16 +66,17 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
           <span className="flex items-center gap-3">
             <Key className="bg-device" label="On this laptop" />
             <Key className="bg-cloud" label="Cloud" />
+            {screened > 0 && <Key className="bg-device/30" label="Spam, no reply" />}
           </span>
         </div>
         <div
           className="flex h-5 items-end gap-[3px]"
           role="img"
-          aria-label={`${onDevice} of ${handled} replies written on this laptop`}
+          aria-label={`${onDevice} of ${handled} messages handled on this laptop`}
         >
           {ordered.length === 0 && <div className="h-1.5 w-full rounded-full bg-muted" />}
           {ordered.map((m) => {
-            const r = m.reply;
+            const r = m.spam ? null : m.reply;
             const working = !!live[m.id];
             const cascade = r?.route === 'device->cloud';
             return (
@@ -83,7 +87,8 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
                 transition={{ type: 'spring', stiffness: 380, damping: 26 }}
                 className={cn(
                   'relative h-full max-w-6 min-w-[3px] flex-1 origin-bottom overflow-hidden rounded-[3px]',
-                  !r && (working ? 'animate-pulse bg-indigo/30' : 'bg-muted'),
+                  !r &&
+                    (working ? 'animate-pulse bg-indigo/30' : m.spam ? 'bg-device/30' : 'bg-muted'),
                   r && (r.servedBy === 'ON_DEVICE' ? 'bg-device' : 'bg-cloud'),
                 )}
               >

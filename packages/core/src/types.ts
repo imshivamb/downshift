@@ -197,6 +197,12 @@ export interface TaskDefinition {
   deviceContext?: (input: string, context: unknown) => unknown;
   /** Deterministic formatting applied to every answer and draft, e.g. list layout. */
   format?: (text: string) => string;
+  /**
+   * Intents that need no answer, e.g. spam. When classification returns one, the run
+   * stops there: no cloud call, no cascade, and the result has empty text and `skipped`
+   * set to the intent. Rules still run first, so a rule-routed message is answered.
+   */
+  skipIntents?: readonly string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +272,8 @@ export interface RunResult {
   route: Route;
   /** Short machine-readable reason, e.g. `rule:language=hi`, `triage:complexity=4`. */
   reason: string;
+  /** The intent when the task's `skipIntents` stopped the run (text is empty), else null. */
+  skipped: string | null;
   /** Where the final answer actually ran. */
   servedBy: ServedBy;
   /** End-to-end wall time, including triage and any cascade. */

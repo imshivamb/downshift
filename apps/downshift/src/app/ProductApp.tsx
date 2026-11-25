@@ -7,6 +7,7 @@ import { getRuntime, type Runtime } from '@/lib/downshift';
 import { getFirebase } from '@/lib/firebase';
 import { startInbox } from '@/lib/inbox';
 import { initModel } from '@/lib/model';
+import { freshenDemoClock } from '@/lib/stream';
 import { isOnboarded, loadShop, useShop } from '@/lib/shop-store';
 import { navigate, useApp, type View } from '@/lib/store';
 import { Inbox } from './inbox/Inbox';
@@ -38,6 +39,7 @@ export function ProductApp() {
         await loadShop();
         const runtime = await getRuntime();
         void initModel(runtime);
+        await freshenDemoClock();
         await startInbox(runtime);
         setBoot({ state: 'ready', runtime, onboarded: await isOnboarded() });
       } catch (e) {

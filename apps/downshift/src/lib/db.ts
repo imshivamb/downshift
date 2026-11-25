@@ -11,7 +11,8 @@ import type { ShopProfile } from './shop';
 export type Channel = 'instagram' | 'whatsapp' | 'email';
 export type Priority = 'high' | 'normal' | 'low';
 export type Language = 'en' | 'hinglish' | 'hi';
-export type MessageStatus = 'queued' | 'drafting' | 'ready' | 'sent';
+/** `archived`: put away without a reply (spam). */
+export type MessageStatus = 'queued' | 'drafting' | 'ready' | 'sent' | 'archived';
 
 /** What Downshift produced for a message. */
 export interface ReplyRecord {
@@ -53,6 +54,13 @@ export interface StoredMessage {
   reply: ReplyRecord | null;
   /** The seller's edited reply, when they changed the draft. */
   edited: string | null;
+  /**
+   * Looks like spam: no reply was drafted, so nothing from the shop reaches the sender.
+   * Missing on records stored before spam screening.
+   */
+  spam?: boolean;
+  /** The seller chose "Reply anyway" on a spam message: draft without screening. */
+  replyAnyway?: boolean;
   /** Set when a message drafted offline would normally have needed the cloud. */
   needsReview: string | null;
   error: string | null;

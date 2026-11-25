@@ -4,7 +4,7 @@ import { db, type StoredMessage } from './db';
 import { DEMO_MESSAGES, type DemoMessage } from './demo-messages';
 import type { Runtime } from './downshift';
 import { chromeLanguageDetector } from './language';
-import { guessIntent, languageOf, priorityOf, routeLabel } from './labels';
+import { guessIntent, languageOf, priorityOf, resolveIntent, routeLabel } from './labels';
 import { shopFacts } from './shop';
 import { clearLive, setLive, useApp } from './store';
 
@@ -91,7 +91,7 @@ async function pump() {
 async function processOne(id: string): Promise<void> {
   const runtime = rt!;
   const msg = await db.messages.get(id);
-  if (!msg || msg.status === 'sent') return;
+  if (!msg || msg.status === 'sent' || msg.status === 'archived') return;
   await db.messages.update(id, { status: 'drafting', error: null });
   setLive(id, { phase: 'reading', startedAt: Date.now() });
   const offline = !navigator.onLine;
@@ -103,7 +103,7 @@ async function processOne(id: string): Promise<void> {
 
   let runId: number | null = null;
   const done = runtime.ds
-    .run('reply', {
+    .run(msg.replyAnyway ? 'replyAnyway' : 'reply', {
       input: msg.text,
       context: shopFacts(),
       onStart: (rid) => {
@@ -126,7 +126,20 @@ async function processOne(id: string): Promise<void> {
 
 async function saveResult(msg: StoredMessage, r: RunResult, offline: boolean) {
   const triage = r.triage?.valid ? r.triage.signals : null;
-  const intent = triage?.intent && triage.intent !== 'other' ? triage.intent : msg.intent;
+  if (r.skipped === 'spam') {
+    await db.messages.update(msg.id, {
+      status: 'ready',
+      spam: true,
+      intent: 'spam',
+      priority: 'low',
+      reply: null,
+      edited: null,
+      error: null,
+      needsReview: null,
+    });
+    return;
+  }
+  const intent = resolveIntent(triage?.intent ?? null, msg.text);
   const sentiment = triage?.sentiment ?? msg.sentiment;
   const wasOffline = offline || r.reason === 'rule:offline';
   await db.messages.update(msg.id, {
@@ -134,6 +147,7 @@ async function saveResult(msg: StoredMessage, r: RunResult, offline: boolean) {
     intent,
     sentiment,
     priority: priorityOf(intent, msg.text, sentiment),
+    spam: false,
     edited: null,
     error: null,
     needsReview: wasOffline ? await reviewReason(msg.text, r) : null,
@@ -177,7 +191,7 @@ async function reviewReason(text: string, r: RunResult): Promise<string | null> 
     deviceLanguages: ['en'],
   });
   if (rule?.side === 'cloud') {
-    return `Drafted offline. This usually goes to the cloud (${routeLabel('cloud', rule.reason).short}).`;
+    return `Drafted offline. This usually goes to the cloud (${routeLabel('cloud', rule.reason, languageOf(text)).short}).`;
   }
   return null;
 }
@@ -209,6 +223,23 @@ export async function markSent(id: string, sent = true) {
   });
 }
 
+/** Puts a spam message away without replying. `false` brings it back. */
+export async function archive(id: string, archived = true) {
+  await db.messages.update(id, { status: archived ? 'archived' : 'ready' });
+}
+
+/** The seller overrides spam screening: draft a reply as for any other message. */
+export async function replyAnyway(id: string) {
+  await db.messages.update(id, {
+    spam: false,
+    replyAnyway: true,
+    status: 'queued',
+    intent: 'other',
+    priority: 'normal',
+  });
+  enqueue([id], { front: true });
+}
+
 export async function markRead(id: string) {
   await db.messages.update(id, { unread: false });
 }
@@ -235,9 +266,14 @@ export async function saveEdit(msg: StoredMessage, text: string) {
 
 // --- Messages arriving ---
 
+/**
+ * Stores an arriving message. Obvious spam is screened right here, with no model call;
+ * anything else is queued for drafting (Nano can still classify it as spam).
+ */
 export async function receive(demo: DemoMessage, receivedAt = Date.now()) {
   const seq = DEMO_MESSAGES.findIndex((d) => d.id === demo.id) + 1;
   const intent = guessIntent(demo.text);
+  const spam = intent === 'spam';
   const msg: StoredMessage = {
     id: demo.id,
     seq,
@@ -246,7 +282,8 @@ export async function receive(demo: DemoMessage, receivedAt = Date.now()) {
     channel: demo.channel,
     text: demo.text,
     receivedAt,
-    status: 'queued',
+    status: spam ? 'ready' : 'queued',
+    spam,
     unread: true,
     intent,
     priority: priorityOf(intent, demo.text, null),

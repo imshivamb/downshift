@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Archive,
   ArrowLeft,
+  Ban,
   Check,
   ChevronDown,
   Copy,
@@ -17,9 +19,10 @@ import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { StoredMessage } from '@/lib/db';
-import { markSent, regenerate, saveEdit } from '@/lib/inbox';
-import { CHANNEL_NAMES, INTENT_LABELS, LANGUAGE_LABELS, relativeTime } from '@/lib/labels';
+import { archive, markSent, regenerate, replyAnyway, saveEdit } from '@/lib/inbox';
+import { CHANNEL_NAMES, INTENT_LABELS, LANGUAGE_LABELS, timeAgo } from '@/lib/labels';
 import { useApp, type LiveDraft } from '@/lib/store';
+import { useNow } from '@/lib/use-now';
 import { ChannelIcon } from './ChannelIcon';
 import { LiveBadge, RouteBadge } from './RouteBadge';
 
@@ -29,6 +32,7 @@ export function MessageDetail({ msg, onBack }: { msg: StoredMessage; onBack: () 
   const live = useApp((s) => s.live[msg.id]);
   const position = useApp((s) => s.queue.indexOf(msg.id));
   const hindi = msg.language === 'hi';
+  const now = useNow(msg.receivedAt);
 
   return (
     <article className="flex h-full min-h-0 flex-col" aria-label={`Message from ${msg.customer}`}>
@@ -72,7 +76,7 @@ export function MessageDetail({ msg, onBack }: { msg: StoredMessage; onBack: () 
         <div className="mx-auto flex max-w-2xl flex-col gap-7 px-4 py-6 md:px-8 md:py-8">
           <section aria-label="Customer message">
             <p className="mb-2 text-[0.75rem] text-muted-foreground">
-              {msg.customer.split(' ')[0]} wrote, {relativeTime(msg.receivedAt)} ago
+              {msg.customer.split(' ')[0]} wrote {timeAgo(msg.receivedAt, now)}
             </p>
             <div
               lang={hindi ? 'hi' : undefined}
@@ -85,7 +89,11 @@ export function MessageDetail({ msg, onBack }: { msg: StoredMessage; onBack: () 
             </div>
           </section>
 
-          <ReplyPanel key={msg.id} msg={msg} live={live} position={position} />
+          {(msg.spam || msg.status === 'archived') && !live ? (
+            <SpamPanel key={msg.id} msg={msg} />
+          ) : (
+            <ReplyPanel key={msg.id} msg={msg} live={live} position={position} />
+          )}
         </div>
       </div>
     </article>
@@ -124,9 +132,9 @@ function ReplyPanel({
             </span>
           )}
           {live ? (
-            <LiveBadge live={live} layoutId={`badge-${msg.id}`} />
+            <LiveBadge live={live} language={msg.language} layoutId={`badge-${msg.id}`} />
           ) : reply && !working ? (
-            <RouteBadge reply={reply} layoutId={`badge-${msg.id}`} />
+            <RouteBadge reply={reply} language={msg.language} layoutId={`badge-${msg.id}`} />
           ) : null}
         </span>
       </div>
@@ -209,7 +217,7 @@ function ReplyPanel({
             (sent ? (
               <span className="flex items-center gap-2 text-[0.8rem] text-muted-foreground">
                 <Check className="size-4 text-device" />
-                Sent {msg.sentAt ? `${relativeTime(msg.sentAt)} ago` : ''}
+                Sent {msg.sentAt ? timeAgo(msg.sentAt) : ''}
                 <Button variant="ghost" size="sm" onClick={() => void markSent(msg.id, false)}>
                   <Undo2 /> Undo
                 </Button>
@@ -251,6 +259,56 @@ function ReplyPanel({
         </div>
       )}
     </section>
+  );
+}
+
+/** Spam gets no draft: the seller archives it, or asks for a reply anyway. */
+function SpamPanel({ msg }: { msg: StoredMessage }) {
+  const archived = msg.status === 'archived';
+  return (
+    <motion.section
+      aria-label="Spam screening"
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: EASE }}
+    >
+      <p className="mb-2 text-[0.75rem] text-muted-foreground">Your reply</p>
+      <div className="flex gap-3.5 rounded-2xl rounded-tr-md border border-dashed border-ink/15 px-5 py-4">
+        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-ink/60">
+          {archived ? <Archive className="size-4" /> : <Ban className="size-4" />}
+        </span>
+        <div className="min-w-0">
+          <p className="font-semibold tracking-[-0.01em] text-ink">
+            {archived ? 'Archived without a reply' : 'Looks like spam, no reply needed'}
+          </p>
+          <p className="mt-1 max-w-[52ch] text-[0.85rem] leading-relaxed text-ink/65">
+            Screened on this laptop. No reply was drafted, so nothing from your catalog or policies
+            goes to this sender.
+          </p>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button variant="ghost" size="sm" onClick={() => void replyAnyway(msg.id)}>
+          <PenLine /> Reply anyway
+        </Button>
+        <span className="ml-auto" />
+        {archived ? (
+          <Button variant="ghost" size="sm" onClick={() => void archive(msg.id, false)}>
+            <Undo2 /> Undo
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            onClick={() => {
+              void archive(msg.id);
+              toast('Archived');
+            }}
+          >
+            <Archive /> Archive
+          </Button>
+        )}
+      </div>
+    </motion.section>
   );
 }
 

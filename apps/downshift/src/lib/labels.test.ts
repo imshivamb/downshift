@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { guessIntent, languageOf, priorityOf, routeLabel } from './labels';
+import {
+  guessIntent,
+  languageOf,
+  priorityOf,
+  relativeTime,
+  resolveIntent,
+  routeLabel,
+  timeAgo,
+} from './labels';
+import { TASKS } from './tasks';
 import { DEMO_MESSAGES } from './demo-messages';
 
 describe('route labels', () => {
@@ -55,5 +64,47 @@ describe('message heuristics', () => {
       new Set(['en', 'hinglish', 'hi']),
     );
     expect(new Set(DEMO_MESSAGES.map((m) => m.id)).size).toBe(DEMO_MESSAGES.length);
+  });
+});
+
+describe('fixes from the first Nano run', () => {
+  it('labels a language route on romanized text as Hinglish', () => {
+    expect(routeLabel('cloud', 'rule:language=hi', 'hinglish').short).toBe('Hinglish message');
+    expect(routeLabel('cloud', 'rule:language=hi', 'hi').short).toBe('Hindi message');
+  });
+
+  it('tags size questions as Size, even when the model says Stock', () => {
+    const neha =
+      'Hi team, I usually wear a 36 bust. Which size should I take in the Chanderi Anarkali? Also does the colour fade after washing?';
+    expect(resolveIntent('stock', neha)).toBe('size');
+    expect(resolveIntent(null, 'my waist is 31, which size palazzo shud i order?')).toBe('size');
+    expect(resolveIntent('stock', 'is XL available in indigo kurta')).toBe('stock');
+    expect(resolveIntent('complaint', 'the kurta is torn, which size was it?')).toBe('complaint');
+    expect(guessIntent('Anarkali M size kab aayega wapas stock mein?')).toBe('stock');
+    expect(guessIntent('Hiii does the indigo colour bleed??')).toBe('other');
+  });
+
+  it('detects short Hinglish', () => {
+    expect(languageOf('dupatta kitne ka hai?')).toBe('hinglish');
+    expect(languageOf('kurta S size milega?')).toBe('hinglish');
+  });
+
+  it('counts up from now', () => {
+    const t = 1_000_000_000;
+    expect(relativeTime(t, t + 3_000)).toBe('now');
+    expect(relativeTime(t, t + 23_000)).toBe('23s');
+    expect(relativeTime(t, t + 61_000)).toBe('1m');
+    expect(relativeTime(t, t + 119 * 60_000)).toBe('1h');
+    expect(timeAgo(t, t + 2_000)).toBe('just now');
+    expect(timeAgo(t, t + 5 * 60_000)).toBe('5m ago');
+  });
+});
+
+describe('spam', () => {
+  it('screens the demo spam before any model call, and the reply task skips spam', () => {
+    const spam = DEMO_MESSAGES.filter((m) => guessIntent(m.text) === 'spam').map((m) => m.customer);
+    expect(spam).toEqual(['Growth Hub', 'Collab Studio']);
+    expect(TASKS.reply.skipIntents).toEqual(['spam']);
+    expect(TASKS.replyAnyway.skipIntents).toEqual([]);
   });
 });

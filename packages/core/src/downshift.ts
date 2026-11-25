@@ -121,6 +121,9 @@ export interface Downshift<T extends Record<string, TaskDefinition>> {
   stats(): Promise<Record<string, BucketStats>>;
 }
 
+/** Stand-in response for a skipped run: nothing was answered. */
+const EMPTY_ANSWER: ModelResponse = { text: '', servedBy: 'ON_DEVICE', latencyMs: 0 };
+
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -426,6 +429,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     let decision: Decision | null = null;
     let bucket: string | null = null;
     let answer: Answer;
+    let skipped: string | null = null;
 
     const finish = (
       res: ModelResponse,
@@ -543,6 +547,14 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     };
 
     const settleDecision = async (signals: TriageSignals | null) => {
+      if (signals && def.skipIntents?.includes(signals.intent)) {
+        // No answer needed: stay on the device side so nothing goes to the cloud.
+        skipped = signals.intent;
+        side = 'device';
+        reason = `triage:skip=${signals.intent}`;
+        events.emit('route', { id, task, side, reason });
+        return;
+      }
       bucket = bucketKey(task, signals);
       decision = decide(task, signals, await statsStore.get(bucket), config, weights);
       side = decision.side;
@@ -623,6 +635,10 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
 
       await decided;
 
+      // The device call may still be streaming its reply; nobody needs it.
+      if (skipped as string | null)
+        return finish(EMPTY_ANSWER, 'device', now() - devStart, null, null, '');
+
       if (side === 'cloud') {
         try {
           const res = await cloud!;
@@ -683,8 +699,12 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       triage = await runTriage(ctx, req.input);
       deviceInputTokens = tokensOf(buildTriageRequest(req.input, intents));
       await settleDecision(triage.valid ? triage.signals : null);
-      if (side! === 'cloud') startPlainDraft();
-      answer = await execute(side!);
+      if (skipped as string | null) {
+        answer = finish(EMPTY_ANSWER, 'device', 0, null, null, '');
+      } else {
+        if (side! === 'cloud') startPlainDraft();
+        answer = await execute(side!);
+      }
     } else {
       mode = 'merged';
       answer = await runMerged();
@@ -707,6 +727,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       ...(answer.json !== undefined ? { json: answer.json } : {}),
       route: answer.route,
       reason: reason!,
+      skipped,
       servedBy: answer.res.servedBy,
       latencyMs: now() - start,
       timings: {

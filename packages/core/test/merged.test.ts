@@ -9,7 +9,7 @@ import {
   type DownshiftEvents,
   type TaskDefinition,
 } from '../src';
-import { deferred, fakeAdapter, mergedJson, type FakeOptions } from './fake-adapter';
+import { deferred, fakeAdapter, mergedJson, triageJson, type FakeOptions } from './fake-adapter';
 
 const tasks = {
   reply: {
@@ -438,5 +438,56 @@ describe('onStart', () => {
     expect(started).toBe(r.id);
     expect(seen[0]).toBe('start');
     expect(seen).toContain('route:true');
+  });
+});
+
+describe('skipIntents', () => {
+  const skipTasks = {
+    reply: { system: 'You reply to customers.', skipIntents: ['spam'] },
+  } satisfies Record<string, TaskDefinition>;
+  const spam = { complexity: 5, sentiment: 'neg', intent: 'spam' };
+
+  function skipSetup(fake: FakeOptions, mode?: 'two-call') {
+    const f = fakeAdapter(fake);
+    const ds = createDownshift({
+      adapter: f.adapter,
+      tasks: skipTasks,
+      config: staticConfig({}),
+      intents: ['question', 'spam'],
+      ...(mode ? { mode } : {}),
+    });
+    const routes: DownshiftEvents['route'][] = [];
+    ds.on('route', (e) => routes.push(e));
+    return { ds, f, routes };
+  }
+
+  it('merged: stops at the classification, with no cloud call and no reply', async () => {
+    const { ds, f, routes } = skipSetup({ merged: mergedJson(spam, 'Our catalog: ...') });
+    const r = await ds.run('reply', { input: 'Get 10k followers, DM for promo' });
+    expect(r).toMatchObject({
+      skipped: 'spam',
+      text: '',
+      route: 'device',
+      reason: 'triage:skip=spam',
+      checks: null,
+      draft: null,
+    });
+    expect(f.calls.map((c) => c.side)).toEqual(['device']);
+    expect(routes).toEqual([
+      expect.objectContaining({ side: 'device', reason: 'triage:skip=spam' }),
+    ]);
+  });
+
+  it('two-call: no answer call after a spam triage', async () => {
+    const { ds, f } = skipSetup({ triage: triageJson(spam) }, 'two-call');
+    const r = await ds.run('reply', { input: 'Get 10k followers, DM for promo' });
+    expect(r).toMatchObject({ skipped: 'spam', text: '', mode: 'two-call' });
+    expect(f.calls.map((c) => c.kind)).toEqual(['triage']);
+  });
+
+  it('other intents are answered as usual', async () => {
+    const { ds } = skipSetup({ merged: mergedJson({}, 'Yes, in stock!') });
+    const r = await ds.run('reply', easy);
+    expect(r).toMatchObject({ skipped: null, text: 'Yes, in stock!' });
   });
 });

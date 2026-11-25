@@ -1,4 +1,5 @@
 import type { Runtime } from './downshift';
+import { formatSeconds } from './labels';
 import { useApp, type ModelState } from './store';
 
 /**
@@ -22,6 +23,34 @@ const UNSUPPORTED_DETAIL = () => {
 
 let started = false;
 
+/** One short line for a status pill, e.g. "ready, warmed in 1.2 s". */
+export function modelStatusText(model: ModelState): string {
+  switch (model.state) {
+    case 'checking':
+      return 'checking…';
+    case 'warming':
+      return 'warming up…';
+    case 'ready':
+      return model.warmMs === null ? 'ready' : `ready, warmed in ${formatSeconds(model.warmMs)}`;
+    case 'downloadable':
+      return 'needs download';
+    case 'downloading':
+      return model.progress === null
+        ? 'downloading…'
+        : `downloading ${Math.round(model.progress * 100)}%`;
+    case 'unsupported':
+      return 'unavailable';
+  }
+}
+
+/** Checks availability again, e.g. after enabling the flag or finishing a download. */
+export async function recheckModel(rt: Runtime) {
+  started = false;
+  await rt.ds.refreshDevice();
+  await initModel(rt);
+}
+
+/** Checks availability and warms the model. Runs once; the app and /dev share it. */
 export async function initModel(rt: Runtime) {
   if (started) return;
   started = true;

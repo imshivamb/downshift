@@ -3,6 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { getRuntime, type Runtime } from '@/lib/downshift';
 import { getFirebase } from '@/lib/firebase';
+import { initModel } from '@/lib/model';
 import { HybridTest } from './HybridTest';
 import { RouterPlayground } from './RouterPlayground';
 import { errorMessage, type Status } from './shared';
@@ -17,7 +18,10 @@ export default function DevPage() {
   useEffect(() => {
     if (!init.ok) return;
     getRuntime().then(
-      (value) => setRuntime({ state: 'ok', value }),
+      (value) => {
+        void initModel(value);
+        setRuntime({ state: 'ok', value });
+      },
       (e) => setRuntime({ state: 'error', message: errorMessage(e) }),
     );
   }, [init]);

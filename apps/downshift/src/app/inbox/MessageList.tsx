@@ -1,32 +1,22 @@
-import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Cloud, Flag, Laptop } from 'lucide-react';
+import { Archive, Ban, Check, Cloud, Flag, Laptop } from 'lucide-react';
 import { cn } from 'cn';
 import type { StoredMessage } from '@/lib/db';
 import { INTENT_LABELS, LANGUAGE_LABELS, relativeTime } from '@/lib/labels';
 import { useShop } from '@/lib/shop-store';
+import { useNow } from '@/lib/use-now';
 import { useApp, type Filter } from '@/lib/store';
 import { ChannelIcon } from './ChannelIcon';
 import { StreamControls } from './StreamControls';
 
 const needsReview = (m: StoredMessage) => m.status === 'ready';
-const isDone = (m: StoredMessage) => m.status === 'sent';
+const isDone = (m: StoredMessage) => m.status === 'sent' || m.status === 'archived';
 
 const FILTERS: { value: Filter; label: string; test: (m: StoredMessage) => boolean }[] = [
   { value: 'all', label: 'All', test: () => true },
   { value: 'review', label: 'Needs review', test: needsReview },
   { value: 'done', label: 'Done', test: isDone },
 ];
-
-/** Re-renders every 30 s so relative times stay fresh. */
-function useNow() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
-}
 
 export function MessageList({
   messages,
@@ -38,7 +28,7 @@ export function MessageList({
   const filter = useApp((s) => s.filter);
   const selectedId = useApp((s) => s.selectedId);
   const set = useApp((s) => s.set);
-  const now = useNow();
+  const now = useNow(messages.length ? Math.max(...messages.map((m) => m.receivedAt)) : null);
 
   const active = FILTERS.find((f) => f.value === filter)!;
   const shown = messages.filter(active.test).sort((a, b) => b.receivedAt - a.receivedAt);
@@ -220,6 +210,20 @@ function RowStatus({
       </span>
     );
   }
+  if (msg.status === 'archived') {
+    return (
+      <span className="flex items-center gap-1 text-muted-foreground">
+        <Archive className="size-3" /> Archived
+      </span>
+    );
+  }
+  if (msg.spam) {
+    return (
+      <span className="flex items-center gap-1 text-muted-foreground">
+        <Ban className="size-3" /> No reply
+      </span>
+    );
+  }
   if (msg.status === 'sent') {
     return (
       <span className="flex items-center gap-1 text-muted-foreground">
@@ -254,6 +258,6 @@ function EmptyList({ filter, total }: { filter: Filter; total: number }) {
       ? `No messages yet. Press Play live to replay a day of ${shop.name}’s DMs.`
       : filter === 'review'
         ? 'Nothing waiting. Every drafted reply has been sent.'
-        : 'Nothing sent yet. Mark a reply as sent and it lands here.';
+        : 'Nothing done yet. Replies you mark as sent and spam you archive land here.';
   return <li className="px-6 py-12 text-center text-sm text-muted-foreground">{text}</li>;
 }

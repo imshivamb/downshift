@@ -2,7 +2,7 @@ import { Cloud, Laptop, Loader2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn } from 'cn';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import type { ReplyRecord } from '@/lib/db';
+import type { Language, ReplyRecord } from '@/lib/db';
 import { formatSeconds, routeLabel } from '@/lib/labels';
 import type { LiveDraft } from '@/lib/store';
 
@@ -43,8 +43,16 @@ function Pill({
 }
 
 /** The badge for a finished reply, with the routing details on hover. */
-export function RouteBadge({ reply, layoutId }: { reply: ReplyRecord; layoutId?: string }) {
-  const label = routeLabel(reply.route, reply.reason);
+export function RouteBadge({
+  reply,
+  language,
+  layoutId,
+}: {
+  reply: ReplyRecord;
+  language?: Language;
+  layoutId?: string;
+}) {
+  const label = routeLabel(reply.route, reply.reason, language);
   const device = label.side === 'device';
   return (
     <HoverCard openDelay={150} closeDelay={80}>
@@ -66,14 +74,14 @@ export function RouteBadge({ reply, layoutId }: { reply: ReplyRecord; layoutId?:
         </button>
       </HoverCardTrigger>
       <HoverCardContent align="start" className="w-80 p-0">
-        <RouteDetails reply={reply} />
+        <RouteDetails reply={reply} {...(language ? { language } : {})} />
       </HoverCardContent>
     </HoverCard>
   );
 }
 
-function RouteDetails({ reply }: { reply: ReplyRecord }) {
-  const label = routeLabel(reply.route, reply.reason);
+function RouteDetails({ reply, language }: { reply: ReplyRecord; language?: Language }) {
+  const label = routeLabel(reply.route, reply.reason, language);
   const device = label.side === 'device';
   const failed = reply.checks?.failed ?? [];
   const rows: [string, string][] = [
@@ -134,8 +142,23 @@ function RouteDetails({ reply }: { reply: ReplyRecord }) {
 }
 
 /** The badge while Downshift is still working on the message. */
-export function LiveBadge({ live, layoutId }: { live: LiveDraft; layoutId?: string }) {
+export function LiveBadge({
+  live,
+  language,
+  layoutId,
+}: {
+  live: LiveDraft;
+  language?: Language;
+  layoutId?: string;
+}) {
   const lid = layoutId ? { layoutId } : {};
+  if (live.reason?.startsWith('triage:skip')) {
+    return (
+      <Pill tone="device" {...lid} icon={<Loader2 className="size-3.5 animate-spin" />}>
+        On-device<span className="opacity-50">·</span>screening
+      </Pill>
+    );
+  }
   if (live.phase === 'cascade') {
     return (
       <Pill tone="cloud" {...lid} icon={<Loader2 className="size-3.5 animate-spin" />}>
@@ -144,7 +167,7 @@ export function LiveBadge({ live, layoutId }: { live: LiveDraft; layoutId?: stri
     );
   }
   if (live.side === 'cloud') {
-    const label = routeLabel('cloud', live.reason ?? '');
+    const label = routeLabel('cloud', live.reason ?? '', language);
     return (
       <Pill tone="cloud" {...lid} icon={<Loader2 className="size-3.5 animate-spin" />}>
         Cloud<span className="opacity-50">·</span>

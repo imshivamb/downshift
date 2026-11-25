@@ -37,7 +37,7 @@ async function scheduleNext(first = false) {
     timer = null;
     if (!useApp.getState().stream.playing) return;
     void receive(next).then((msg) => {
-      enqueue([msg.id]);
+      if (msg.status === 'queued') enqueue([msg.id]);
       void scheduleNext();
     });
   }, wait);
@@ -74,8 +74,29 @@ export async function loadAll() {
   for (const [i, d] of rest.entries()) {
     msgs.push(await receive(d, now - (rest.length - 1 - i) * 70_000));
   }
-  enqueue(msgs.map((m) => m.id));
+  enqueue(msgs.filter((m) => m.status === 'queued').map((m) => m.id));
   setStream({ remaining: 0 });
+}
+
+/**
+ * A demo inbox left from an earlier session reads "2h" on every row. On load, if the
+ * newest message is over 30 minutes old, shift the whole day forward so it ends now,
+ * keeping the gaps between messages.
+ */
+export async function freshenDemoClock() {
+  const all = await db.messages.toArray();
+  if (!all.length) return;
+  const shift = Date.now() - Math.max(...all.map((m) => m.receivedAt));
+  if (shift < 30 * 60_000) return;
+  await db.messages.bulkUpdate(
+    all.map((m) => ({
+      key: m.id,
+      changes: {
+        receivedAt: m.receivedAt + shift,
+        sentAt: m.sentAt === null ? null : m.sentAt + shift,
+      },
+    })),
+  );
 }
 
 /** Empties the inbox so the demo can be replayed. Seller edits stay in the edit log. */

@@ -11,7 +11,9 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { setThinkingOverride, type Runtime } from '@/lib/downshift';
+import { modelStatusText, recheckModel } from '@/lib/model';
 import { shopFacts } from '@/lib/shop';
+import { useApp } from '@/lib/store';
 import type { TaskName } from '@/lib/tasks';
 import { CallsTable } from './CallsTable';
 import { PRESETS, type Preset } from './presets';
@@ -54,18 +56,14 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
   const [running, setRunning] = useState(false);
   const [current, setCurrent] = useState<LogEntry | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
-  const [device, setDevice] = useState<boolean | null>(ds.deviceStatus());
+  const model = useApp((s) => s.model);
   const [rcState, setRcState] = useState<'fetching' | 'fetched' | 'failed'>('fetching');
   const [live, setLive] = useState<Live>(null);
-  const [warm, setWarm] = useState<string>('warming…');
   const [thinkingOk, setThinkingOk] = useState<string>('checking…');
   const finished = useRef(new Set<number>());
 
   useEffect(() => {
     rc.ready.then((ok) => setRcState(ok ? 'fetched' : 'failed'));
-    runtime.warm.then((r) =>
-      setWarm(r.ok ? `warm (${formatMs(r.ms)})` : `not warmed: ${r.reason ?? 'unknown'}`),
-    );
     runtime.thinkingCheck.then((c) =>
       setThinkingOk(
         c.ok
@@ -106,11 +104,10 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
     setLive(null);
     setCurrent(entry);
     setLog((l) => [entry, ...l].slice(0, 30));
-    setDevice(ds.deviceStatus());
     setRunning(false);
   };
 
-  const refreshDevice = async () => setDevice(await ds.refreshDevice());
+  const refreshDevice = () => void recheckModel(runtime);
 
   return (
     <>
@@ -124,11 +121,10 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
             {rc.cloudThinking() || 'default'} · Remote Config {rcState}
           </CardDescription>
           <CardAction className="flex flex-wrap items-center justify-end gap-2">
-            <Badge variant="outline">Nano {warm}</Badge>
-            <Badge variant="outline">thinking {thinkingOk}</Badge>
-            <Badge variant={device ? 'default' : 'secondary'}>
-              device {device === null ? 'unchecked' : device ? 'available' : 'unavailable'}
+            <Badge variant={model.state === 'ready' ? 'default' : 'secondary'}>
+              Nano {modelStatusText(model)}
             </Badge>
+            <Badge variant="outline">thinking {thinkingOk}</Badge>
             <Button variant="outline" size="sm" onClick={refreshDevice}>
               Refresh
             </Button>

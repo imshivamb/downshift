@@ -52,7 +52,7 @@ export function deviceSystem(shop: ShopProfile = getShop()): string {
     '- Answer each question from those details. Promise a follow-up only for an order\u2019s status, at most once.',
     '- Size questions: match the measurement to the size chart, say if that size is in stock, and if sold out suggest the nearest size in stock.',
     '- Use only numbers found in the details or the message. Never promise refunds.',
-    `- ${TONE_RULES[shop.tone].device}, plain text, no emoji. Sign off "${shop.signOff}". Write only the reply.`,
+    `- ${TONE_RULES[shop.tone].device}, plain text, no emoji, customer\u2019s language (Hinglish stays Hinglish). Sign off "${shop.signOff}". Write only the reply.`,
   ].join('\n');
 }
 
@@ -213,6 +213,8 @@ export function formatNumbered(text: string): string {
 function replyTask(extra: Partial<TaskDefinition> = {}): TaskDefinition {
   return {
     name: 'reply',
+    // Spam gets no reply: the run stops at classification, so no catalog is shared.
+    skipIntents: ['spam'],
     get system() {
       return replySystem();
     },
@@ -230,6 +232,8 @@ export const TASKS = {
   reply: replyTask(),
   replyPrivate: replyTask({ privacy: 'device-only' }),
   replyCloud: replyTask({ route: 'cloud' }),
+  /** "Reply anyway" on a message screened as spam. */
+  replyAnyway: replyTask({ skipIntents: [] }),
 } satisfies Record<string, TaskDefinition>;
 
 export type TaskName = keyof typeof TASKS;
