@@ -11,7 +11,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { setThinkingOverride, type Runtime } from '@/lib/downshift';
-import { SHOP_FACTS } from '@/lib/shop';
+import { shopFacts } from '@/lib/shop';
 import type { TaskName } from '@/lib/tasks';
 import { CallsTable } from './CallsTable';
 import { PRESETS, type Preset } from './presets';
@@ -98,7 +98,7 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
     setCurrent(null);
     const entry: LogEntry = { key: Date.now(), label, mode, result: null, error: null };
     try {
-      entry.result = await ds.run(task, { input, context: SHOP_FACTS, mode });
+      entry.result = await ds.run(task, { input, context: shopFacts(), mode });
       finished.current.add(entry.result.id);
     } catch (e) {
       entry.error = e instanceof DownshiftError ? `${e.code}: ${e.message}` : errorMessage(e);

@@ -1,11 +1,8 @@
 import {
-  CATALOG,
-  DELIVERY_DAYS,
   deliveryTierOf,
+  getShop,
   inr,
   mentionedProducts,
-  POLICIES,
-  SIZE_CHART,
   SIZES,
   type Measure,
   type Product,
@@ -62,15 +59,19 @@ function productLine(p: Product, topics: Topic[]): string {
   return line;
 }
 
-const sizeChartLine = () =>
-  'Size chart (bust/waist/hip, inches): ' +
-  SIZES.map((s) => `${s} ${SIZE_CHART[s].bust}/${SIZE_CHART[s].waist}/${SIZE_CHART[s].hip}`).join(
-    ', ',
-  ) +
-  '.';
+const sizeChartLine = () => {
+  const chart = getShop().sizeChart;
+  return (
+    'Size chart (bust/waist/hip, inches): ' +
+    SIZES.map((s) => `${s} ${chart[s].bust}/${chart[s].waist}/${chart[s].hip}`).join(', ') +
+    '.'
+  );
+};
 
 /** Compact facts for one message. */
 export function retrieveFacts(input: string): string {
+  const shop = getShop();
+  const policies = shop.policies;
   const topics = topicsOf(input);
   const products = mentionedProducts(input);
   const lines: string[] = [];
@@ -79,15 +80,15 @@ export function retrieveFacts(input: string): string {
     lines.push('Products:', ...products.map((p) => productLine(p, topics)));
   } else {
     // Nothing named: a one-line catalog so the reply can still point somewhere.
-    lines.push(`Products: ${CATALOG.map((p) => `${p.name} ${inr(p.priceInr)}`).join('; ')}.`);
+    lines.push(`Products: ${shop.catalog.map((p) => `${p.name} ${inr(p.priceInr)}`).join('; ')}.`);
   }
   if (topics.includes('sizing')) lines.push(sizeChartLine());
   if (topics.includes('shipping')) lines.push(shippingLine(input));
-  if (topics.includes('payment')) lines.push(`Payment: ${POLICIES.payment}`);
-  if (topics.includes('returns')) lines.push(`Returns: ${POLICIES.returns}`);
-  if (topics.includes('damaged')) lines.push(`Damaged items: ${POLICIES.damaged}`);
-  if (topics.includes('orders')) lines.push(`Orders: ${POLICIES.orders}`);
-  if (topics.includes('contact')) lines.push(`Contact: ${POLICIES.contact}`);
+  if (topics.includes('payment')) lines.push(`Payment: ${policies.payment}`);
+  if (topics.includes('returns')) lines.push(`Returns: ${policies.returns}`);
+  if (topics.includes('damaged')) lines.push(`Damaged items: ${policies.damaged}`);
+  if (topics.includes('orders')) lines.push(`Orders: ${policies.orders}`);
+  if (topics.includes('contact')) lines.push(`Contact: ${policies.contact}`);
   return lines.join('\n');
 }
 
@@ -96,17 +97,19 @@ export function retrieveFacts(input: string): string {
  * model work out whether it's a metro. Otherwise give both tiers.
  */
 function shippingLine(input: string): string {
+  const shop = getShop();
+  const days = shop.deliveryDays;
   const t = deliveryTierOf(input);
   if (!t) {
     return (
-      `Shipping: Dispatch in 1-2 days. Delivery ${DELIVERY_DAYS.metro} business days to metro ` +
-      `cities, ${DELIVERY_DAYS.other} elsewhere. Free shipping over ₹1,500, otherwise ₹80.`
+      `Shipping: ${shop.policies.shipping} Delivery ${days.metro} business days to metro ` +
+      `cities, ${days.other} elsewhere.`
     );
   }
   const label = t.tier === 'metro' ? 'metro city' : 'non-metro city';
   return (
-    `Shipping: Dispatch in 1-2 days. Delivery to ${t.city} (${label}): ` +
-    `${DELIVERY_DAYS[t.tier]} business days. Free shipping over ₹1,500, otherwise ₹80.`
+    `Shipping: ${shop.policies.shipping} Delivery to ${t.city} (${label}): ` +
+    `${days[t.tier]} business days.`
   );
 }
 
@@ -132,7 +135,8 @@ export function measurementOf(input: string): { measure: Measure; value: number 
 
 /** Smallest size whose chart measurement fits the customer's. */
 export function sizeFor(measure: Measure, value: number): Size | null {
-  return SIZES.find((s) => SIZE_CHART[s][measure] >= value) ?? null;
+  const chart = getShop().sizeChart;
+  return SIZES.find((s) => chart[s][measure] >= value) ?? null;
 }
 
 /** The size to suggest when `size` is sold out: next larger in stock, else next smaller. */

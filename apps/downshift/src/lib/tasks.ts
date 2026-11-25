@@ -10,36 +10,51 @@ import {
   type TaskDefinition,
 } from '@imshivamb/downshift';
 import { alternativeSize, measurementOf, retrieveFacts, sizeFor } from './retrieve';
-import { DELIVERY_DAYS, deliveryTierOf, mentionedProducts } from './shop';
+import { deliveryTierOf, getShop, mentionedProducts, type ShopProfile, type Tone } from './shop';
+
+const TONE_RULES: Record<Tone, { cloud: string; device: string }> = {
+  friendly: { cloud: 'Warm and brief.', device: 'Warm, brief' },
+  formal: { cloud: 'Polite and professional, no slang.', device: 'Polite, professional' },
+  short: {
+    cloud: 'As short as possible: one or two sentences, unless there are several questions.',
+    device: 'Very short',
+  },
+};
 
 /**
- * One compact system prompt for both sides. Every token here is prefilled on every
- * on-device call, so it stays short. Internal rules are stated as rules, never as facts.
+ * Full rules for the cloud, which gets the complex messages. Built from the current shop
+ * profile on every call. Internal rules are stated as rules, never as facts, so they
+ * can't be echoed back to a customer.
  */
-const REPLY_SYSTEM = [
-  'You write replies to customers of Studio Meera, an online clothing shop. Details about the shop come with each message.',
-  '- Answer every question the customer asks, using those details wherever they apply: prices, stock, sizes, fit, care, delivery, returns, exchanges, payment, contact.',
-  '- If the customer mentions a date or deadline, acknowledge it and say what can be done in time.',
-  '- Order records are not visible to you. Only when an order\u2019s status is needed, promise one follow-up on it, once.',
-  '- Size questions: map their measurement to the size chart, say whether that size is in stock for that product, and if it is sold out, suggest the nearest size in stock.',
-  '- Three or more questions: answer them in order, numbered 1., 2., 3.',
-  '- Never promise or approve a refund, replacement or exception; say it will be reviewed.',
-  '- Use only numbers that appear in the details or in the customer\u2019s message.',
-  '- Warm and brief. Sign off "Team Studio Meera". Plain text only: no quotes around the reply, no emoji, no markdown.',
-  '- Write only the reply itself, addressed to the customer.',
-].join('\n');
+export function replySystem(shop: ShopProfile = getShop()): string {
+  return [
+    `You write replies to customers of ${shop.name}, ${shop.about}. Details about the shop come with each message.`,
+    '- Answer every question the customer asks, using those details wherever they apply: prices, stock, sizes, fit, care, delivery, returns, exchanges, payment, contact.',
+    '- If the customer mentions a date or deadline, acknowledge it and say what can be done in time.',
+    '- Order records are not visible to you. Only when an order\u2019s status is needed, promise one follow-up on it, once.',
+    '- Size questions: map their measurement to the size chart, say whether that size is in stock for that product, and if it is sold out, suggest the nearest size in stock.',
+    '- Three or more questions: answer them in order, numbered 1., 2., 3.',
+    '- Never promise or approve a refund, replacement or exception; say it will be reviewed.',
+    '- Use only numbers that appear in the details or in the customer\u2019s message.',
+    '- Reply in the customer\u2019s language: English, Hindi, or Hinglish written in English letters.',
+    `- ${TONE_RULES[shop.tone].cloud} Sign off "${shop.signOff}". Plain text only: no quotes around the reply, no emoji, no markdown.`,
+    '- Write only the reply itself, addressed to the customer.',
+  ].join('\n');
+}
 
 /**
  * The essentials for Nano. Prefill dominates on-device latency, so this stays short; the
- * fuller REPLY_SYSTEM goes to the cloud, which handles the complex messages anyway.
+ * fuller replySystem goes to the cloud, which handles the complex messages anyway.
  */
-const DEVICE_SYSTEM = [
-  'Reply to a customer of Studio Meera, an online clothing shop, using the shop details sent with the message.',
-  '- Answer each question from those details. Promise a follow-up only for an order\u2019s status, at most once.',
-  '- Size questions: match the measurement to the size chart, say if that size is in stock, and if sold out suggest the nearest size in stock.',
-  '- Use only numbers found in the details or the message. Never promise refunds.',
-  '- Warm, brief, plain text, no emoji. Sign off "Team Studio Meera". Write only the reply.',
-].join('\n');
+export function deviceSystem(shop: ShopProfile = getShop()): string {
+  return [
+    `Reply to a customer of ${shop.name}, ${shop.about}, using the shop details sent with the message.`,
+    '- Answer each question from those details. Promise a follow-up only for an order\u2019s status, at most once.',
+    '- Size questions: match the measurement to the size chart, say if that size is in stock, and if sold out suggest the nearest size in stock.',
+    '- Use only numbers found in the details or the message. Never promise refunds.',
+    `- ${TONE_RULES[shop.tone].device}, plain text, no emoji. Sign off "${shop.signOff}". Write only the reply.`,
+  ].join('\n');
+}
 
 const ASKS_PRICE = /\b(price|cost|how much|rate|kitne|kitna|kya daam)\b/i;
 
@@ -88,11 +103,9 @@ const sizeAnswer: Check = {
 const ASKS_DELIVERY_TIME = /\b(when will|how long|deliver\w*|reach\w*|arriv\w*)\b/i;
 const ASKS_COD = /\b(cod|cash on delivery)\b/i;
 const rangeRe = (range: string) => {
-  const [lo, hi] = range.split('-');
+  const [lo = '', hi = ''] = range.split('-').map((x) => x.trim().replace(/\D/g, ''));
   return new RegExp(`\\b${lo}\\s*(-|–|to)\\s*${hi}\\b`);
 };
-const METRO_RANGE = rangeRe(DELIVERY_DAYS.metro);
-const OTHER_RANGE = rangeRe(DELIVERY_DAYS.other);
 
 /**
  * Questions the facts answer must get the fact, not "the team will check". For delivery
@@ -101,6 +114,9 @@ const OTHER_RANGE = rangeRe(DELIVERY_DAYS.other);
 const policyFacts: Check = {
   name: 'policy-facts',
   run({ text, input }) {
+    const days = getShop().deliveryDays;
+    const METRO_RANGE = rangeRe(days.metro);
+    const OTHER_RANGE = rangeRe(days.other);
     if (ASKS_DELIVERY_TIME.test(input)) {
       const tier = deliveryTierOf(input);
       const [want, wrong] =
@@ -110,7 +126,7 @@ const policyFacts: Check = {
             ? [OTHER_RANGE, METRO_RANGE]
             : [null, null];
       if (want && wrong) {
-        const expected = DELIVERY_DAYS[tier!.tier];
+        const expected = days[tier!.tier];
         if (!want.test(text) || wrong.test(text)) {
           return { ok: false, detail: `${tier!.city} should get ${expected} business days` };
         }
@@ -191,18 +207,29 @@ export function formatNumbered(text: string): string {
     .trim();
 }
 
-const reply = {
-  system: REPLY_SYSTEM,
-  deviceSystem: DEVICE_SYSTEM,
-  checks: REPLY_CHECKS,
-  deviceContext: (input: string) => retrieveFacts(input),
-  format: formatNumbered,
-} satisfies TaskDefinition;
+/**
+ * Reply tasks. Getters, so Downshift reads the current shop profile on every run.
+ */
+function replyTask(extra: Partial<TaskDefinition> = {}): TaskDefinition {
+  return {
+    name: 'reply',
+    get system() {
+      return replySystem();
+    },
+    get deviceSystem() {
+      return deviceSystem();
+    },
+    checks: REPLY_CHECKS,
+    deviceContext: (input: string) => retrieveFacts(input),
+    format: formatNumbered,
+    ...extra,
+  };
+}
 
 export const TASKS = {
-  reply,
-  replyPrivate: { ...reply, name: 'reply', privacy: 'device-only' },
-  replyCloud: { ...reply, name: 'reply', route: 'cloud' },
+  reply: replyTask(),
+  replyPrivate: replyTask({ privacy: 'device-only' }),
+  replyCloud: replyTask({ route: 'cloud' }),
 } satisfies Record<string, TaskDefinition>;
 
 export type TaskName = keyof typeof TASKS;

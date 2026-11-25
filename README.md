@@ -30,7 +30,11 @@ cp apps/downshift/.env.example apps/downshift/.env.local   # fill in Firebase co
 pnpm dev                                               # http://localhost:5173
 ```
 
-Requires Node 22+, pnpm 11, and Chrome with Gemini Nano for on-device inference. Full setup (Chrome flags, App Check debug token) is coming.
+Requires Node 22+, pnpm 11, and Chrome with Gemini Nano for on-device inference.
+
+The demo runs on the Gemini Developer API free tier, so cloud latency can vary; on-device latency doesn't depend on that.
+
+Full setup (Chrome flags, App Check debug token) is coming.
 
 ## License
 

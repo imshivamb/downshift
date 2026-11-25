@@ -421,3 +421,22 @@ describe('device context, labels and token accounting', () => {
     expect((await ds.run('reply', easy)).deviceInputTokens).toBeNull();
   });
 });
+
+describe('onStart', () => {
+  it('hands over the request id before any event for it', async () => {
+    const { ds } = setup({ merged: hard });
+    const seen: string[] = [];
+    let started: number | null = null;
+    ds.on('route', (e) => seen.push(`route:${e.id === started}`));
+    const r = await ds.run('reply', {
+      input: 'This is broken, I want help',
+      onStart: (id) => {
+        started = id;
+        seen.push('start');
+      },
+    });
+    expect(started).toBe(r.id);
+    expect(seen[0]).toBe('start');
+    expect(seen).toContain('route:true');
+  });
+});

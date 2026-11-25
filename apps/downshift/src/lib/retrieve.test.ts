@@ -7,7 +7,7 @@ import {
 } from '@imshivamb/downshift';
 import { PRESETS } from '../dev/presets';
 import { alternativeSize, measurementOf, retrieveFacts, sizeFor, topicsOf } from './retrieve';
-import { CATALOG, deliveryTierOf, SHOP_FACTS } from './shop';
+import { CATALOG, deliveryTierOf, shopFacts } from './shop';
 import { formatNumbered, REPLY_CHECKS, SELLER_INTENTS, TASKS } from './tasks';
 
 const preset = (label: string) => PRESETS.find((p) => p.label === label)!.text;
@@ -15,7 +15,7 @@ const preset = (label: string) => PRESETS.find((p) => p.label === label)!.text;
 /** Estimated input of the merged on-device call for a message, system prompt included. */
 const deviceTokens = (input: string) => {
   const req = buildMergedRequest(
-    { system: TASKS.reply.deviceSystem, prompt: formatPrompt(input, retrieveFacts(input)) },
+    { system: TASKS.reply.deviceSystem ?? '', prompt: formatPrompt(input, retrieveFacts(input)) },
     SELLER_INTENTS,
   );
   return estimateTokens(`${req.system}\n${req.prompt}`);
@@ -39,7 +39,7 @@ describe('device prompt size', () => {
       // Hard presets only draft, in parallel with the cloud call.
       expect(r.tokens).toBeLessThan(r.level === 'easy' ? 350 : r.level === 'medium' ? 450 : 500);
     }
-    expect(estimateTokens(formatPrompt('x', SHOP_FACTS))).toBeGreaterThan(500);
+    expect(estimateTokens(formatPrompt('x', shopFacts()))).toBeGreaterThan(500);
   });
 });
 

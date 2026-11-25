@@ -77,6 +77,11 @@ export interface RunRequest {
   context?: unknown;
   /** Per-request override of the classification mode. */
   mode?: RouterMode;
+  /**
+   * Called synchronously with the request id, before any event for it is emitted, so
+   * callers can match route/draft/cascade events to their own records.
+   */
+  onStart?: (id: number) => void;
 }
 
 export type DownshiftErrorCode = 'unknown-task' | 'device-unavailable' | 'privacy-violation';
@@ -316,6 +321,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     const def = options.tasks[taskName];
     if (!def) throw new DownshiftError('unknown-task', `Unknown task "${taskName}"`);
     const id = nextId++;
+    req.onStart?.(id);
     const task = def.name ?? taskName;
     const privacy = def.privacy ?? 'normal';
     const config = configSource.get();
