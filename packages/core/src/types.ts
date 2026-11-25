@@ -157,6 +157,11 @@ export interface CheckInput {
   input: string;
   /** The context passed to ds.run(). */
   context?: unknown;
+  /**
+   * The facts the model actually saw, as text: the device context for device answers,
+   * the full context for cloud answers. Grounding checks compare against this.
+   */
+  facts?: string;
   task: string;
 }
 
@@ -172,6 +177,12 @@ export interface TaskDefinition {
   /** Defaults to the key in `tasks`. */
   name?: string;
   system: string;
+  /**
+   * Shorter system prompt for on-device calls (merged, triage-mode answers and drafts).
+   * Every token is prefilled on each device call, so keep it to the essentials and put
+   * the fuller guidance in `system`, which cloud calls use. Defaults to `system`.
+   */
+  deviceSystem?: string;
   schema?: JsonSchema;
   checks?: Check[];
   privacy?: Privacy;
@@ -233,6 +244,11 @@ export interface Decision {
 export interface CheckReport {
   passed: boolean;
   failed: { check: string; detail: string }[];
+  /**
+   * True for checks run on a cloud answer: reported for visibility (and evaluation),
+   * never acted on, since there is nothing to escalate to.
+   */
+  advisory?: boolean;
 }
 
 /** How the device side classifies: one merged call, or triage then reply. */

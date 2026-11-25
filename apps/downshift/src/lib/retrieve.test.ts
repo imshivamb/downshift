@@ -15,7 +15,7 @@ const preset = (label: string) => PRESETS.find((p) => p.label === label)!.text;
 /** Estimated input of the merged on-device call for a message, system prompt included. */
 const deviceTokens = (input: string) => {
   const req = buildMergedRequest(
-    { system: TASKS.reply.system, prompt: formatPrompt(input, retrieveFacts(input)) },
+    { system: TASKS.reply.deviceSystem, prompt: formatPrompt(input, retrieveFacts(input)) },
     SELLER_INTENTS,
   );
   return estimateTokens(`${req.system}\n${req.prompt}`);
@@ -26,7 +26,7 @@ describe('device prompt size', () => {
     // Hard presets are keyword pre-routed: Nano only gets the plain draft request.
     const draftTokens = (input: string) =>
       estimateTokens(
-        `${TASKS.reply.system}\n${DRAFT_RULES}\n${formatPrompt(input, retrieveFacts(input))}`,
+        `${TASKS.reply.deviceSystem}\n${DRAFT_RULES}\n${formatPrompt(input, retrieveFacts(input))}`,
       );
     const report = PRESETS.map((p) => ({
       label: p.label,
@@ -46,7 +46,8 @@ describe('device prompt size', () => {
 describe('retrieveFacts', () => {
   it('includes only the mentioned product, with stock', () => {
     const facts = retrieveFacts(preset('Stock / size'));
-    expect(facts).toContain('Indigo Block-Print Kurta: ₹1,299. Stock: S 4, M 3, L 6, XL sold out.');
+    // Sizes, not unit counts: counts invite claims like "we have 3 in stock".
+    expect(facts).toContain('Indigo Block-Print Kurta: ₹1,299. In stock: S, M, L. Sold out: XL.');
     expect(facts).not.toContain('Palazzo');
     expect(facts).not.toContain('Size chart');
   });
@@ -101,7 +102,10 @@ describe('size logic', () => {
 
 describe('reply checks', () => {
   const run = (input: string, text: string) =>
-    REPLY_CHECKS.map((c) => ({ name: c.name, r: c.run({ text, input, task: 'reply' }) }))
+    REPLY_CHECKS.map((c) => ({
+      name: c.name,
+      r: c.run({ text, input, facts: retrieveFacts(input), task: 'reply' }),
+    }))
       .filter((x) => !x.r.ok)
       .map((x) => x.name);
 
@@ -109,6 +113,7 @@ describe('reply checks', () => {
     const q = preset('Size advice');
     expect(run(q, 'Hi! The team will check and get back to you. Team Studio Meera')).toEqual([
       'size-answer',
+      'follow-ups',
     ]);
     expect(
       run(
@@ -127,7 +132,7 @@ describe('reply checks', () => {
   it('policy questions must state the facts, not defer', () => {
     const q = preset('Delivery + COD');
     expect(run(q, 'The team will check your order and get back to you. Team Studio Meera')).toEqual(
-      ['policy-facts'],
+      ['policy-facts', 'follow-ups'],
     );
     expect(
       run(
@@ -145,7 +150,10 @@ describe('reply checks', () => {
 
 describe('size check is computed from the chart and stock, not the preset', () => {
   const run = (input: string, text: string) =>
-    REPLY_CHECKS.map((c) => ({ name: c.name, r: c.run({ text, input, task: 'reply' }) }))
+    REPLY_CHECKS.map((c) => ({
+      name: c.name,
+      r: c.run({ text, input, facts: retrieveFacts(input), task: 'reply' }),
+    }))
       .filter((x) => !x.r.ok)
       .map((x) => `${x.name}: ${(x.r as { detail: string }).detail}`);
 

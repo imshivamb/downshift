@@ -111,6 +111,13 @@
       },
       "valueType": "NUMBER",
       "description": "If a cloud stream makes no progress for this many ms after its first text, start one duplicate request and keep the first to finish. 0 = off."
+    },
+    "ds_cloud_hedge_ttft_ms": {
+      "defaultValue": {
+        "value": "2500"
+      },
+      "valueType": "NUMBER",
+      "description": "If a cloud call has not streamed its first chunk within this many ms, start one duplicate request and keep whichever streams first. 0 = off."
     }
   }
 }

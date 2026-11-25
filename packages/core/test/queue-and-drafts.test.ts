@@ -180,3 +180,84 @@ describe('dropUnsupportedStatusClaims', () => {
     expect(dropUnsupportedStatusClaims('All good', [])).toEqual({ text: 'All good', dropped: [] });
   });
 });
+
+describe('DeviceQueue priority', () => {
+  it('runs waiting answers before waiting drafts, FIFO within a priority', async () => {
+    const { DeviceQueue, PRIORITY } = await import('../src/downshift');
+    const q = new DeviceQueue();
+    const order: string[] = [];
+    const gate = deferred();
+    const first = q.run(async () => {
+      await gate.promise;
+      order.push('running');
+    });
+    const jobs = [
+      q.run(async () => void order.push('draft-1'), PRIORITY.draft),
+      q.run(async () => void order.push('answer-1'), PRIORITY.answer),
+      q.run(async () => void order.push('warmup'), PRIORITY.warmup),
+      q.run(async () => void order.push('answer-2'), PRIORITY.answer),
+    ];
+    expect(q.busy).toBe(true);
+    gate.resolve();
+    await Promise.all([first, ...jobs]);
+    expect(order).toEqual(['running', 'answer-1', 'answer-2', 'warmup', 'draft-1']);
+    expect(q.busy).toBe(false);
+  });
+
+  it('keeps going after a failed job', async () => {
+    const { DeviceQueue } = await import('../src/downshift');
+    const q = new DeviceQueue();
+    await expect(q.run(async () => Promise.reject(new Error('x')))).rejects.toThrow('x');
+    expect(await q.run(async () => 'ok')).toBe('ok');
+  });
+});
+
+describe('drafts are capped for display', () => {
+  it('cuts long drafts at a sentence boundary', async () => {
+    const { capDraft } = await import('../src');
+    const long = `${'A short sentence. '.repeat(30)}`;
+    const capped = capDraft(long);
+    expect(capped.length).toBeLessThanOrEqual(320);
+    expect(capped.endsWith('.')).toBe(true);
+    expect(capDraft('x'.repeat(400))).toMatch(/…$/);
+    expect(capDraft('short')).toBe('short');
+  });
+});
+
+describe('grounding and meta checks', () => {
+  it('groundedNumbers accepts numbers from facts or the message, rejects invented ones', async () => {
+    const { groundedNumbers } = await import('../src');
+    const c = groundedNumbers();
+    const base = {
+      input: 'Order #4821, 36 bust',
+      task: 't',
+      facts: 'Price ₹1,299. Delivery 3-5 days.',
+    };
+    expect(c.run({ ...base, text: 'It is ₹1,299 and arrives in 3-5 days (order 4821).' })).toEqual({
+      ok: true,
+    });
+    expect(c.run({ ...base, text: '1. Yes\n2. For a 36 bust take M.' })).toEqual({ ok: true });
+    expect(c.run({ ...base, text: '1. Yes, it is. 2. For a 36 bust take M.' })).toEqual({
+      ok: true,
+    });
+    expect(c.run({ ...base, text: 'Pick 2 colours.' })).toMatchObject({ ok: false });
+    expect(c.run({ ...base, text: 'We have 3 sizes in stock at ₹999.' })).toEqual({
+      ok: false,
+      detail: 'not in facts or message: 999',
+    });
+    expect(c.run({ ...base, facts: undefined, text: 'Only 2 left.' })).toMatchObject({ ok: false });
+  });
+
+  it('noMetaLeak catches echoed instructions', async () => {
+    const { noMetaLeak } = await import('../src');
+    const c = noMetaLeak();
+    const run = (text: string) => c.run({ text, input: '', task: 't' });
+    expect(run('The team will check only for what the facts don’t cover.')).toMatchObject({
+      ok: false,
+    });
+    expect(run('The team will check for any details not covered here.')).toMatchObject({
+      ok: false,
+    });
+    expect(run('Delivery takes 3-5 days. Team Studio Meera')).toEqual({ ok: true });
+  });
+});

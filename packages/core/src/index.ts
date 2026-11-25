@@ -40,6 +40,9 @@ export {
   requiredFacts,
   bannedClaims,
   noEmoji,
+  groundedNumbers,
+  noMetaLeak,
+  META_LEAK_PATTERNS,
   runChecks,
 } from './checks';
 export { validateSchema, parseJsonLoose } from './schema';
@@ -54,6 +57,8 @@ export {
   formatPrompt,
   formatContext,
   cleanText,
+  capDraft,
+  MAX_DRAFT_CHARS,
   dropUnsupportedStatusClaims,
 } from './prompt';
 export { timed } from './timing';

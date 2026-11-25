@@ -383,6 +383,17 @@ describe('device context, labels and token accounting', () => {
     expect(f.ofKind('merged')).toHaveLength(1);
   });
 
+  it('uses deviceSystem for device calls and the full system prompt for cloud', async () => {
+    const f = fakeAdapter({ merged: mergedJson({ complexity: 5 }) });
+    const ds = createDownshift({
+      adapter: f.adapter,
+      tasks: { t: { system: 'FULL RULES', deviceSystem: 'SHORT RULES' } },
+    });
+    await ds.run('t', { input: 'hi' });
+    expect(f.ofKind('merged')[0]!.req.system.startsWith('SHORT RULES')).toBe(true);
+    expect(f.cloudCalls()[0]!.req.system).toBe('FULL RULES');
+  });
+
   it('falls back to the full context when the retriever throws', async () => {
     const { ds, f } = setup();
     await ds.run('brokenRetriever', { input: 'hi', context: 'all facts' });

@@ -71,7 +71,7 @@ describe('createDownshift: happy paths', () => {
     expect(f.cloudCalls()).toHaveLength(0);
   });
 
-  it('routes a hard message to the cloud and does not verify cloud answers', async () => {
+  it('routes a hard message to the cloud; cloud answers get advisory checks only', async () => {
     const { ds, f } = setup({ triage: hardTriage });
     const r = await ds.run('reply', { input: 'kurta, size chart please' });
     expect(r).toMatchObject({
@@ -79,7 +79,8 @@ describe('createDownshift: happy paths', () => {
       reason: 'triage:complexity=5',
       servedBy: 'IN_CLOUD',
       text: 'cloud answer',
-      checks: null,
+      // The cloud answer misses the kurta price: reported, but nothing is escalated.
+      checks: { passed: false, advisory: true, failed: [{ check: 'required-facts' }] },
     });
     expect(f.cloudCalls()).toHaveLength(1);
   });

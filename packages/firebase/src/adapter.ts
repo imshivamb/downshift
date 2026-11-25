@@ -42,6 +42,12 @@ export interface FirebaseAdapterOptions {
    * 0 disables. Read on every call.
    */
   cloudHedgeMs?: () => number;
+  /**
+   * First-chunk hedging for server/queue latency: if a cloud call hasn't streamed anything
+   * within this many ms, start one duplicate and keep whichever starts streaming first.
+   * 0 disables. Read on every call.
+   */
+  cloudHedgeTtftMs?: () => number;
   /** On-device session options. Default: English text in and out. */
   deviceCreateOptions?: LanguageModelCreateOptions;
   /** Log per-call timings to the console. Default true. */
@@ -112,6 +118,8 @@ export interface FirebaseModelAdapter extends ModelAdapter {
    * it, the setting is disabled for that model so real requests never pay the failure.
    */
   validateThinking(): Promise<ThinkingCheck>;
+  /** Marks a thinking setting as rejected for the current model (e.g. from a cached check). */
+  setThinkingRejected(setting: string): void;
   /** Starts (or attaches to) the Gemini Nano download. Call from a user gesture. */
   initializeDeviceModel(onProgress?: (progress: number) => void): Promise<void>;
   /** Raw Prompt API availability, for onboarding UI. */
@@ -167,6 +175,14 @@ interface OpenedStream extends ModelStream {
   abort: () => void;
 }
 
+interface OpenOptions {
+  hedgeOf?: number | null;
+  /** Owned by the caller, so a still-opening request can be cancelled. */
+  controller?: AbortController;
+  /** Receives the call-log entry as soon as it exists, before the first chunk. */
+  onEntry?: (entry: CallLog) => void;
+}
+
 /**
  * ModelAdapter over Firebase AI Logic hybrid inference.
  *
@@ -184,6 +200,7 @@ export function createFirebaseAdapter(
   const cloudModelName = opts.cloudModel ?? (() => '');
   const cloudThinking = opts.cloudThinking ?? (() => '');
   const cloudHedgeMs = opts.cloudHedgeMs ?? (() => 0);
+  const cloudHedgeTtftMs = opts.cloudHedgeTtftMs ?? (() => 0);
   const logTimings = opts.logTimings ?? true;
   const omitSchema = opts.omitSchemaFromDevicePrompt ?? true;
   const cache = new Map<string, GenerativeModel>();
@@ -355,12 +372,12 @@ export function createFirebaseAdapter(
   async function openStream(
     side: Side,
     req: ModelRequest,
-    hedgeOf: number | null = null,
+    { hedgeOf = null, controller = new AbortController(), onEntry }: OpenOptions = {},
   ): Promise<OpenedStream> {
     const model = modelFor(modeFor(side, req.allowFallback ?? true), req.system, req.schema);
     const entry = newEntry(side, req.label ?? 'unlabeled', true);
     entry.hedgeOf = hedgeOf;
-    const controller = new AbortController();
+    onEntry?.(entry);
     const start = performance.now();
     const elapsed = () => performance.now() - start;
     let result;
@@ -416,80 +433,114 @@ export function createFirebaseAdapter(
   }
 
   /**
-   * A cloud call, streamed so timings are measured. If the stream stalls for hedgeMs
-   * after its first text, one duplicate request starts; the first to finish wins and
-   * the other is aborted. A failed primary waits for a running hedge.
+   * A cloud call, streamed so timings are measured, with at most one hedged duplicate:
+   *
+   * - first-chunk hedge: no first chunk within `cloudHedgeTtftMs` -> start a duplicate;
+   *   whichever starts streaming first is kept and the other is cancelled.
+   * - stall hedge: the kept stream makes no progress for `cloudHedgeMs` after its first
+   *   text -> start a duplicate; whichever finishes first is kept.
+   *
+   * The call fails only when every attempt has failed.
    */
-  async function cloudRun(req: ModelRequest): Promise<ModelResponse> {
-    const hedgeMs = cloudHedgeMs();
-    const primary = await openStream('cloud', req);
-    if (!(hedgeMs > 0)) return drain(primary);
+  function cloudRun(req: ModelRequest): Promise<ModelResponse> {
+    const stallMs = cloudHedgeMs();
+    const ttftMs = cloudHedgeTtftMs();
+
+    type Status = 'opening' | 'streaming' | 'failed' | 'lost';
+    interface Attempt {
+      controller: AbortController;
+      entry: CallLog | null;
+      status: Status;
+    }
 
     return new Promise<ModelResponse>((resolve, reject) => {
+      const attempts: Attempt[] = [];
       let done = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let hedge: OpenedStream | null = null;
-      let hedgeStarted = false;
-      let hedgeFailed = false;
-      let primaryError: unknown = null;
+      let hedged = false;
+      let firstError: unknown = null;
+      let ttftTimer: ReturnType<typeof setTimeout> | undefined;
+      let stallTimer: ReturnType<typeof setTimeout> | undefined;
+      const clearTimers = () => {
+        clearTimeout(ttftTimer);
+        clearTimeout(stallTimer);
+      };
 
-      const win = (res: ModelResponse, winner: OpenedStream) => {
+      const lose = (a: Attempt) => {
+        a.status = 'lost';
+        if (a.entry) {
+          a.entry.outcome = 'lost';
+          touch(a.entry);
+        }
+        a.controller.abort();
+      };
+      const finish = (res: ModelResponse, winner: Attempt) => {
         if (done) return;
         done = true;
-        clearTimeout(timer);
-        if (hedge) {
-          const loser = winner === primary ? hedge : primary;
+        clearTimers();
+        if (hedged && winner.entry) {
           winner.entry.outcome = 'won';
-          loser.entry.outcome = 'lost';
           touch(winner.entry);
-          touch(loser.entry);
-          loser.abort();
         }
+        for (const a of attempts) if (a !== winner && a.status !== 'failed') lose(a);
         resolve(res);
       };
-      const giveUp = (e: unknown) => {
+      const failed = (a: Attempt, e: unknown) => {
+        if (a.status === 'lost') return; // cancelled on purpose
+        a.status = 'failed';
+        firstError ??= e;
         if (done) return;
-        done = true;
-        clearTimeout(timer);
-        reject(e);
+        // Settle only when nothing is still running and no hedge can start any more.
+        const live = attempts.some((x) => x.status === 'opening' || x.status === 'streaming');
+        if (!live) {
+          done = true;
+          clearTimers();
+          reject(firstError);
+        }
       };
-      const startHedge = () => {
-        if (done || hedgeStarted) return;
-        hedgeStarted = true;
-        openStream('cloud', req, primary.entry.id).then(
-          (h) => {
-            hedge = h;
-            if (done) {
-              h.entry.outcome = 'lost';
-              return h.abort();
-            }
-            drain(h).then(
-              (res) => win(res, h),
-              () => {
-                hedgeFailed = true;
-                if (primaryError) giveUp(primaryError);
-              },
-            );
-          },
-          () => {
-            hedgeFailed = true;
-            if (primaryError) giveUp(primaryError);
-          },
-        );
-      };
-      const arm = () => {
-        clearTimeout(timer);
-        if (!hedgeStarted) timer = setTimeout(startHedge, hedgeMs);
+      const armStall = () => {
+        clearTimeout(stallTimer);
+        if (!hedged && stallMs > 0) stallTimer = setTimeout(() => launch('stall'), stallMs);
       };
 
-      drain(primary, arm).then(
-        (res) => win(res, primary),
-        (e: unknown) => {
-          primaryError = e;
-          clearTimeout(timer);
-          if (!hedgeStarted || hedgeFailed) giveUp(e);
-        },
-      );
+      const launch = (why: 'primary' | 'ttft' | 'stall') => {
+        if (done) return;
+        if (why !== 'primary') {
+          if (hedged) return;
+          hedged = true;
+        }
+        const a: Attempt = { controller: new AbortController(), entry: null, status: 'opening' };
+        attempts.push(a);
+        const primaryId = attempts[0]!.entry?.id ?? null;
+        openStream('cloud', req, {
+          hedgeOf: why === 'primary' ? null : primaryId,
+          controller: a.controller,
+          onEntry: (e) => (a.entry = e),
+        }).then(
+          (s) => {
+            if (done || a.status === 'lost') return lose(a);
+            // First-chunk race: the first attempt to start streaming wins it.
+            const rivalStreaming = attempts.some((x) => x !== a && x.status === 'streaming');
+            if (why !== 'stall' && rivalStreaming) return lose(a);
+            a.status = 'streaming';
+            clearTimeout(ttftTimer);
+            if (why !== 'stall') {
+              for (const x of attempts) if (x !== a && x.status === 'opening') lose(x);
+            }
+            drain(s, why === 'stall' ? undefined : armStall).then(
+              (res) => finish(res, a),
+              (e: unknown) => failed(a, e),
+            );
+          },
+          (e: unknown) => failed(a, e),
+        );
+      };
+
+      launch('primary');
+      if (ttftMs > 0) {
+        ttftTimer = setTimeout(() => {
+          if (!attempts.some((x) => x.status === 'streaming')) launch('ttft');
+        }, ttftMs);
+      }
     });
   }
 
@@ -520,6 +571,10 @@ export function createFirebaseAdapter(
     onCall(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+
+    setThinkingRejected(setting: string) {
+      rejectedThinking.add(`${cloudModelName()}|${setting}`);
     },
 
     async validateThinking(): Promise<ThinkingCheck> {

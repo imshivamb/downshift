@@ -39,6 +39,8 @@ export interface RemoteConfigSource extends ConfigSource {
   cloudThinking(): string;
   /** `ds_cloud_hedge_ms`: start a duplicate cloud request after this long without progress. */
   cloudHedgeMs(): number;
+  /** `ds_cloud_hedge_ttft_ms`: start a duplicate if no first chunk arrives within this. */
+  cloudHedgeTtftMs(): number;
   /** Fetches and activates new values. Returns false if the fetch failed. */
   refresh(): Promise<boolean>;
   /** The last fetch error, if any. Defaults stay in effect when fetching fails. */
@@ -46,6 +48,8 @@ export interface RemoteConfigSource extends ConfigSource {
   /** Resolves when the initial background fetch settles (true = fetched). */
   readonly ready: Promise<boolean>;
 }
+
+const nonNegative = (v: number, fallback: number) => (Number.isFinite(v) && v >= 0 ? v : fallback);
 
 function parseJson(raw: string): unknown {
   try {
@@ -91,6 +95,7 @@ export async function createRemoteConfigSource(
     ds_grader_model: '',
     ds_cloud_thinking: 'minimal',
     ds_cloud_hedge_ms: 2500,
+    ds_cloud_hedge_ttft_ms: 2500,
   };
 
   let lastError: unknown = null;
@@ -125,10 +130,8 @@ export async function createRemoteConfigSource(
     cloudModel: () => getValue(rc, 'ds_cloud_model').asString().trim(),
     graderModel: () => getValue(rc, 'ds_grader_model').asString().trim(),
     cloudThinking: () => getValue(rc, 'ds_cloud_thinking').asString().trim(),
-    cloudHedgeMs: () => {
-      const v = getValue(rc, 'ds_cloud_hedge_ms').asNumber();
-      return Number.isFinite(v) && v >= 0 ? v : 2500;
-    },
+    cloudHedgeMs: () => nonNegative(getValue(rc, 'ds_cloud_hedge_ms').asNumber(), 2500),
+    cloudHedgeTtftMs: () => nonNegative(getValue(rc, 'ds_cloud_hedge_ttft_ms').asNumber(), 2500),
     get: () =>
       resolveConfig({
         thresholdDefault: num(RC_KEYS.thresholdDefault),

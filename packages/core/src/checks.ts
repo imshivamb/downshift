@@ -77,6 +77,51 @@ export function noEmoji(): Check {
   };
 }
 
+const NUMBER = /\d+(?:[.,]\d+)*/g;
+const normalizeNumber = (n: string) => n.replace(/,/g, '').replace(/\.0+$/, '');
+const numbersIn = (text: string) => new Set((text.match(NUMBER) ?? []).map(normalizeNumber));
+
+/**
+ * Every number in the answer (prices, counts, days, sizes) must appear as a number in the
+ * facts the model saw or in the customer's message. Catches invented stock counts, prices
+ * and dates. List markers ("1. ", "2) ") at a line start or after a sentence are ignored.
+ */
+export function groundedNumbers(): Check {
+  return {
+    name: 'grounded-numbers',
+    run({ text, input, facts }) {
+      const allowed = numbersIn(`${input}\n${facts ?? ''}`);
+      // List markers at a line start or right after a sentence ("... done. 2. Next").
+      const body = text.replace(/(^|[.!?:]\s+)\d{1,2}[.)]\s+/gm, '$1');
+      const invented = [...numbersIn(body)].filter((n) => !allowed.has(n));
+      return invented.length
+        ? { ok: false, detail: `not in facts or message: ${invented.join(', ')}` }
+        : { ok: true };
+    },
+  };
+}
+
+/** Phrases that mean the model is talking about its prompt rather than to the customer. */
+export const META_LEAK_PATTERNS: RegExp[] = [
+  /\bthe facts\b/i,
+  /\bnot covered (here|above|below)\b/i,
+  /\b(don['\u2019]t|do not|doesn['\u2019]t|does not) cover\b/i,
+  /\b(the|these|my) (instructions|rules)\b/i,
+  /\bthe (context|information) (given|provided|above|below)\b/i,
+  /\bas an ai\b/i,
+];
+
+/** The answer must not echo prompt instructions or talk about its own inputs. */
+export function noMetaLeak(patterns: RegExp[] = META_LEAK_PATTERNS): Check {
+  return {
+    name: 'meta-leak',
+    run({ text }) {
+      const hit = patterns.map((p) => p.exec(text)?.[0]).find(Boolean);
+      return hit ? { ok: false, detail: `echoes instructions: "${hit}"` } : { ok: true };
+    },
+  };
+}
+
 /** Runs every check. A check that throws counts as a failure, not a crash. */
 export function runChecks(checks: Check[], input: CheckInput): CheckReport {
   const failed: CheckReport['failed'] = [];

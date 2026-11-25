@@ -41,9 +41,20 @@ export function cleanText(text: string): string {
 
 /** Added to the system prompt of instant drafts, which run with only a few local facts. */
 export const DRAFT_RULES =
-  'Quick first reply: acknowledge the message, answer only what the facts cover, and say ' +
-  'the team will follow up on the rest. Never state an order status, dispatch, delivery ' +
-  'date or size shipped unless given.';
+  'Quick first reply, two sentences at most: acknowledge the message, answer what the shop ' +
+  'information covers, and promise a follow-up for the rest. Never state an order status, ' +
+  'dispatch, delivery date or size shipped unless given.';
+
+/** Drafts are previews: cut at a sentence boundary past this many characters. */
+export const MAX_DRAFT_CHARS = 320;
+
+/** Caps a draft for display. The device can't be stopped mid-generation, only shortened. */
+export function capDraft(text: string, max = MAX_DRAFT_CHARS): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return end > max / 3 ? cut.slice(0, end + 1) : `${cut.trimEnd()}…`;
+}
 
 const STATUS_CLAIM =
   /\b(dispatched|shipped|delivered|out for delivery|in transit|on its way|on the way)\b/i;

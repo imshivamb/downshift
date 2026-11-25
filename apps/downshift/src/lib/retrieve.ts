@@ -18,7 +18,8 @@ import {
  * message mentions and the policy lines its topics need. Cloud calls keep the full facts.
  */
 
-export type Topic = 'sizing' | 'care' | 'shipping' | 'payment' | 'returns' | 'damaged' | 'orders';
+export type Topic =
+  'sizing' | 'care' | 'shipping' | 'payment' | 'returns' | 'damaged' | 'orders' | 'contact';
 
 const TOPICS: Record<Topic, RegExp> = {
   sizing:
@@ -31,19 +32,31 @@ const TOPICS: Record<Topic, RegExp> = {
   damaged:
     /\b(damag\w*|defect\w*|torn|tear|stitch\w*|silai|holes?|faulty|broken)\b|wrong (size|item|colou?r)|different from the photo/i,
   orders: /\b(cancel\w*|modify|change (my|the) order|add (a |an |the )?\w+ to)\b/i,
+  contact: /\b(call|phone|ring|whatsapp|contact|e-?mail|speak (to|with)|talk (to|with)|someone)\b/i,
 };
 
 export function topicsOf(input: string): Topic[] {
   return (Object.keys(TOPICS) as Topic[]).filter((t) => TOPICS[t].test(input));
 }
 
-const stockLine = (p: Product) =>
-  Object.entries(p.stock)
-    .map(([size, n]) => (n > 0 ? `${size} ${n}` : `${size} sold out`))
-    .join(', ');
+/**
+ * In-stock / sold-out per size, without unit counts: Nano tends to turn counts into
+ * claims like "we have 3 in stock". Cloud calls still get the counts.
+ */
+function stockLine(p: Product): string {
+  const sizes = Object.entries(p.stock);
+  const inStock = sizes.filter(([, n]) => n > 0).map(([s]) => s);
+  const soldOut = sizes.filter(([, n]) => n <= 0).map(([s]) => s);
+  return [
+    inStock.length ? `In stock: ${inStock.join(', ')}.` : '',
+    soldOut.length ? `Sold out: ${soldOut.join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 function productLine(p: Product, topics: Topic[]): string {
-  let line = `- ${p.name}: ${inr(p.priceInr)}. Stock: ${stockLine(p)}.`;
+  let line = `- ${p.name}: ${inr(p.priceInr)}. ${stockLine(p)}`;
   if (topics.includes('sizing')) line += ` Fit: ${p.fit}`;
   if (topics.includes('care')) line += ` Care: ${p.care}`;
   return line;
@@ -74,6 +87,7 @@ export function retrieveFacts(input: string): string {
   if (topics.includes('returns')) lines.push(`Returns: ${POLICIES.returns}`);
   if (topics.includes('damaged')) lines.push(`Damaged items: ${POLICIES.damaged}`);
   if (topics.includes('orders')) lines.push(`Orders: ${POLICIES.orders}`);
+  if (topics.includes('contact')) lines.push(`Contact: ${POLICIES.contact}`);
   return lines.join('\n');
 }
 

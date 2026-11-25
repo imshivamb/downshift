@@ -4,6 +4,7 @@ import { costAvoidedUsd } from './cost';
 import { bucketKey, decide, decisionReason, DEFAULT_WEIGHTS, type DecideWeights } from './decide';
 import { Emitter, type DownshiftEvents, type Listener } from './emitter';
 import {
+  capDraft,
   cleanText,
   DRAFT_RULES,
   dropUnsupportedStatusClaims,
@@ -122,21 +123,42 @@ const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e)
  * down badly. Calls queue FIFO; the lock is held until a stream fully ends, because the
  * device keeps generating even if nobody reads the rest.
  */
-class DeviceQueue {
-  private tail: Promise<unknown> = Promise.resolve();
-  private pending = 0;
+export class DeviceQueue {
+  private running = false;
+  private waiting: { priority: number; start: () => void }[] = [];
 
   get busy() {
-    return this.pending > 0;
+    return this.running || this.waiting.length > 0;
   }
 
-  run<R>(fn: () => Promise<R>): Promise<R> {
-    this.pending++;
-    const result = this.tail.then(fn);
-    this.tail = result.catch(() => {});
-    return result.finally(() => this.pending--);
+  /**
+   * Higher priority runs first; equal priorities keep FIFO order. A running call is
+   * never pre-empted: the SDK offers no way to stop an on-device generation.
+   */
+  run<R>(fn: () => Promise<R>, priority: number = PRIORITY.answer): Promise<R> {
+    return new Promise<R>((resolve, reject) => {
+      const start = () => {
+        this.running = true;
+        fn()
+          .then(resolve, reject)
+          .finally(() => {
+            this.running = false;
+            this.next();
+          });
+      };
+      this.waiting.push({ priority, start });
+      this.waiting.sort((a, b) => b.priority - a.priority); // stable sort keeps FIFO
+      if (!this.running) this.next();
+    });
+  }
+
+  private next() {
+    this.waiting.shift()?.start();
   }
 }
+
+/** Device queue priorities: answers first, then warm-up, then drafts. */
+export const PRIORITY = { answer: 2, warmup: 1, draft: 0 } as const;
 
 /** The final answer, before it's assembled into a RunResult. */
 interface Answer {
@@ -198,6 +220,12 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     onText?: (acc: string) => void | Promise<void>,
   ): Promise<ModelResponse> {
     const queued = now();
+    const priority =
+      req.label === 'draft'
+        ? PRIORITY.draft
+        : req.label === 'warmup'
+          ? PRIORITY.warmup
+          : PRIORITY.answer;
     return queue.run(async () => {
       ctx.queueMs += now() - queued;
       const strict = { ...req, allowFallback: false };
@@ -220,7 +248,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
         await onText?.(acc);
       }
       return stream.response;
-    });
+    }, priority);
   }
 
   /**
@@ -315,7 +343,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       ...schemaPart,
     };
     const deviceRequest: ModelRequest = {
-      system: def.system,
+      system: def.deviceSystem ?? def.system,
       prompt: formatPrompt(req.input, deviceContext),
       label: 'answer',
       ...schemaPart,
@@ -332,7 +360,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       if (done && cleaned.dropped.length) {
         ctx.notes.push(`draft sentences dropped: ${cleaned.dropped.join(' | ')}`);
       }
-      const text = format(cleaned.text);
+      const text = capDraft(format(cleaned.text));
       if (!text || (!done && text === draft.text)) return;
       draft.text = text;
       draft.firstAt ??= now();
@@ -347,7 +375,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
         return;
       }
       const draftReq: ModelRequest = {
-        system: `${def.system}\n${DRAFT_RULES}`,
+        system: `${deviceRequest.system}\n${DRAFT_RULES}`,
         prompt: deviceRequest.prompt,
         label: 'draft',
       };
@@ -415,16 +443,25 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       };
     };
 
-    const verify = (text: string): CheckReport => {
+    const deviceFacts = formatContext(deviceContext) ?? '';
+    const cloudFacts = formatContext(req.context) ?? '';
+    /** Runs the task's checks against the facts that side's model actually saw. */
+    const verify = (text: string, side: Side = 'device'): CheckReport => {
       const parsed = def.schema ? parseJsonLoose(text) : null;
       return runChecks([...(def.schema ? [schemaValid(def.schema)] : []), ...(def.checks ?? [])], {
         text,
         ...(parsed?.ok ? { json: parsed.value } : {}),
         input: req.input,
         context: req.context,
+        facts: side === 'device' ? deviceFacts : cloudFacts,
         task,
       });
     };
+    /** Checks on a cloud answer are reported for visibility, never acted on. */
+    const advisory = (res: ModelResponse): CheckReport => ({
+      ...verify(finalText(res.text), 'cloud'),
+      advisory: true,
+    });
 
     const cascade = async (failed: string, deviceText: string | null) => {
       events.emit('cascade', { id, task, failed, deviceText });
@@ -462,7 +499,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       if (chosen === 'cloud') {
         try {
           const res = await cloudCall(ctx, cloudRequest);
-          return finish(res, 'cloud', now() - execStart, null, null);
+          return finish(res, 'cloud', now() - execStart, null, advisory(res));
         } catch (e) {
           return cloudFallback(e, execStart, await draftDone);
         }
@@ -583,7 +620,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       if (side === 'cloud') {
         try {
           const res = await cloud!;
-          return finish(res, 'cloud', now() - cloudStart, null, null);
+          return finish(res, 'cloud', now() - cloudStart, null, advisory(res));
         } catch (e) {
           // Nano's own reply from this same call is the explicit fallback answer.
           const out = await device.catch(() => null);

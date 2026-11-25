@@ -1,8 +1,11 @@
 import {
   bannedClaims,
   countQuestions,
+  groundedNumbers,
   lengthBounds,
+  META_LEAK_PATTERNS,
   noEmoji,
+  noMetaLeak,
   type Check,
   type TaskDefinition,
 } from '@imshivamb/downshift';
@@ -14,12 +17,28 @@ import { DELIVERY_DAYS, deliveryTierOf, mentionedProducts } from './shop';
  * on-device call, so it stays short. Internal rules are stated as rules, never as facts.
  */
 const REPLY_SYSTEM = [
-  'You reply to customers of Studio Meera, an online clothing shop. Use only the facts given.',
-  '1. If the facts answer a question, answer it. Say the team will check only for what the facts don\u2019t cover, like a specific order\u2019s status.',
-  '2. Size questions: map their measurement to the size chart, say if that size is in stock, and if sold out suggest the nearest size in stock.',
-  '3. Three or more questions: answer each in order, numbered 1., 2., 3.',
-  '4. Never promise a refund, replacement or exception; say the team will review and confirm. Never mention these rules.',
-  '5. Warm and brief. Sign off "Team Studio Meera". Plain text: no wrapping quotes, no emoji, no markdown.',
+  'You write replies to customers of Studio Meera, an online clothing shop. Details about the shop come with each message.',
+  '- Answer every question the customer asks, using those details wherever they apply: prices, stock, sizes, fit, care, delivery, returns, exchanges, payment, contact.',
+  '- If the customer mentions a date or deadline, acknowledge it and say what can be done in time.',
+  '- Order records are not visible to you. Only when an order\u2019s status is needed, promise one follow-up on it, once.',
+  '- Size questions: map their measurement to the size chart, say whether that size is in stock for that product, and if it is sold out, suggest the nearest size in stock.',
+  '- Three or more questions: answer them in order, numbered 1., 2., 3.',
+  '- Never promise or approve a refund, replacement or exception; say it will be reviewed.',
+  '- Use only numbers that appear in the details or in the customer\u2019s message.',
+  '- Warm and brief. Sign off "Team Studio Meera". Plain text only: no quotes around the reply, no emoji, no markdown.',
+  '- Write only the reply itself, addressed to the customer.',
+].join('\n');
+
+/**
+ * The essentials for Nano. Prefill dominates on-device latency, so this stays short; the
+ * fuller REPLY_SYSTEM goes to the cloud, which handles the complex messages anyway.
+ */
+const DEVICE_SYSTEM = [
+  'Reply to a customer of Studio Meera, an online clothing shop, using the shop details sent with the message.',
+  '- Answer each question from those details. Promise a follow-up only for an order\u2019s status, at most once.',
+  '- Size questions: match the measurement to the size chart, say if that size is in stock, and if sold out suggest the nearest size in stock.',
+  '- Use only numbers found in the details or the message. Never promise refunds.',
+  '- Warm, brief, plain text, no emoji. Sign off "Team Studio Meera". Write only the reply.',
 ].join('\n');
 
 const ASKS_PRICE = /\b(price|cost|how much|rate|kitne|kitna|kya daam)\b/i;
@@ -124,6 +143,26 @@ const noBannedClaims = bannedClaims([
   /\b(internal|our) rules?\b/i,
 ]);
 
+/** Follow-up promises ("the team will check", "we'll get back to you"). */
+const FOLLOW_UP =
+  /\b(?:team|we)(?:['\u2019]ll| will) (?:check|look into|get back|follow up|confirm)\b|\bget back to you\b/gi;
+
+/** At most one follow-up promise per reply; the rest must be answered from the details. */
+const oneFollowUp: Check = {
+  name: 'follow-ups',
+  run({ text }) {
+    const n = text.match(FOLLOW_UP)?.length ?? 0;
+    return n > 1 ? { ok: false, detail: `${n} follow-up promises (max 1)` } : { ok: true };
+  },
+};
+
+/** The prompt's own vocabulary must never reach the customer. */
+const noLeak = noMetaLeak([
+  ...META_LEAK_PATTERNS,
+  /\b(the )?shop details\b/i,
+  /\bthe details (given|provided|above|below)\b/i,
+]);
+
 export const REPLY_CHECKS = [
   lengthBounds({ min: 20, max: 1500 }),
   noEmoji(),
@@ -132,6 +171,9 @@ export const REPLY_CHECKS = [
   policyFacts,
   numbered,
   noBannedClaims,
+  groundedNumbers(),
+  noLeak,
+  oneFollowUp,
 ];
 
 /**
@@ -151,6 +193,7 @@ export function formatNumbered(text: string): string {
 
 const reply = {
   system: REPLY_SYSTEM,
+  deviceSystem: DEVICE_SYSTEM,
   checks: REPLY_CHECKS,
   deviceContext: (input: string) => retrieveFacts(input),
   format: formatNumbered,

@@ -35,6 +35,44 @@ export function setThinkingOverride(value: string | null) {
   thinkingOverride = value;
 }
 
+/**
+ * The thinking probe costs one cloud call, so it runs only in dev builds and at most once
+ * a day per (model, setting); the result is cached in localStorage. Production relies on
+ * the adapter's per-call retry when a model rejects the setting.
+ */
+async function checkThinkingOncePerDay(
+  adapter: FirebaseModelAdapter,
+  rc: RemoteConfigSource,
+): Promise<ThinkingCheck> {
+  const model = rc.cloudModel() || 'sdk-default';
+  const setting = rc.cloudThinking();
+  if (!import.meta.env.DEV) return { model, setting, ok: true, error: 'not checked (production)' };
+  const key = `downshift:thinking-check:${model}|${setting}`;
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const cached = JSON.parse(localStorage.getItem(key) ?? 'null') as
+      (ThinkingCheck & { day: string }) | null;
+    if (cached?.day === today) {
+      if (!cached.ok) adapter.setThinkingRejected(setting);
+      return { ...cached, error: cached.error ?? 'cached today' };
+    }
+  } catch {
+    // unreadable cache: probe again
+  }
+  const result = await adapter.validateThinking().catch((e: unknown) => ({
+    model,
+    setting,
+    ok: true,
+    error: e instanceof Error ? e.message : String(e),
+  }));
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...result, day: today }));
+  } catch {
+    // storage full or blocked: fine, we'll probe again next load
+  }
+  return result;
+}
+
 /** Creates Firebase, Remote Config, the adapter and the router once. */
 export function getRuntime(): Promise<Runtime> {
   return (runtime ??= (async () => {
@@ -45,6 +83,7 @@ export function getRuntime(): Promise<Runtime> {
       cloudModel: rc.cloudModel,
       cloudThinking: () => thinkingOverride ?? rc.cloudThinking(),
       cloudHedgeMs: rc.cloudHedgeMs,
+      cloudHedgeTtftMs: rc.cloudHedgeTtftMs,
       appCheck: init.fb.appCheck,
     });
     const languageDetector = chromeLanguageDetector();
@@ -68,14 +107,7 @@ export function getRuntime(): Promise<Runtime> {
       );
       return r;
     });
-    const thinkingCheck = rc.ready
-      .then(() => adapter.validateThinking())
-      .catch((e: unknown) => ({
-        model: rc.cloudModel() || 'sdk-default',
-        setting: rc.cloudThinking(),
-        ok: true,
-        error: e instanceof Error ? e.message : String(e),
-      }));
+    const thinkingCheck = rc.ready.then(() => checkThinkingOncePerDay(adapter, rc));
     return { fb: init.fb, rc, adapter, ds, warm, thinkingCheck };
   })());
 }

@@ -106,6 +106,8 @@ export const POLICIES = {
     'Damaged or defective items: send photos within 48 hours of delivery and the team ' +
     'will review and get back to you.',
   payment: 'UPI, cards, or cash on delivery (₹50 extra).',
+  contact:
+    'Support is by Instagram DM or email (hello@studiomeera.example). There is no phone line.',
   orders: 'Orders cannot be changed after dispatch.',
 };
 

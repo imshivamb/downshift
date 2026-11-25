@@ -67,7 +67,11 @@ export function RouterPlayground({ runtime }: { runtime: Runtime }) {
       setWarm(r.ok ? `warm (${formatMs(r.ms)})` : `not warmed: ${r.reason ?? 'unknown'}`),
     );
     runtime.thinkingCheck.then((c) =>
-      setThinkingOk(c.ok ? `${c.setting || 'default'} ok` : `${c.setting} rejected → default`),
+      setThinkingOk(
+        c.ok
+          ? `${c.setting || 'default'} ok${c.error === 'cached today' ? ' (cached)' : ''}`
+          : `${c.setting} rejected → default`,
+      ),
     );
   }, [rc, runtime]);
 
@@ -425,7 +429,7 @@ function ResultPanel({ r }: { r: RunResult }) {
             </>
           )}
           {r.checks && (
-            <Row k="Checks">
+            <Row k={r.checks.advisory ? 'Checks (advisory)' : 'Checks'}>
               {r.checks.passed ? (
                 'passed'
               ) : (

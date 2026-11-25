@@ -11,6 +11,10 @@ interface Script {
   error?: Error;
   /** Break the stream with this error just before chunk `failAt`. */
   failAt?: number;
+  /** ms before the first chunk (the real SDK resolves the stream call then). */
+  openDelay?: number;
+  /** Fail after openDelay instead of streaming. */
+  openError?: Error;
   source?: 'in_cloud' | 'on_device';
 }
 
@@ -33,6 +37,17 @@ vi.mock('firebase/ai', async (importOriginal) => {
         state.calls.push({ mode: params.mode, request });
         const script = state.scripts.shift()!;
         if (script.error) throw script.error;
+        if (script.openDelay || script.openError) {
+          await new Promise<void>((ok, ko) => {
+            const t = setTimeout(ok, script.openDelay ?? 0);
+            opts?.signal?.addEventListener('abort', () => {
+              clearTimeout(t);
+              state.aborted++;
+              ko(new Error('aborted while opening'));
+            });
+          });
+          if (script.openError) throw script.openError;
+        }
         let finish!: () => void;
         let breakOff!: (e: unknown) => void;
         const finished = new Promise<void>((ok, ko) => {
@@ -193,6 +208,63 @@ describe('hedging', () => {
     const a = createFirebaseAdapter(ai, { cloudHedgeMs: () => 30, logTimings: false });
     // primary still succeeds after its stall even though the hedge failed
     expect((await a.run('cloud', req)).text).toBe('xy');
+  });
+});
+
+describe('first-chunk hedging', () => {
+  const opts = (ttft: number, stall = 0) => ({
+    cloudHedgeTtftMs: () => ttft,
+    cloudHedgeMs: () => stall,
+    logTimings: false,
+  });
+
+  it('starts a duplicate when the first chunk is slow, keeps the one that streams first', async () => {
+    state.scripts.push({ chunks: ['slow'], openDelay: 800 });
+    state.scripts.push({ chunks: ['quick'] });
+    const a = createFirebaseAdapter(ai, opts(40));
+    expect((await a.run('cloud', req)).text).toBe('quick');
+    const [hedge, primary] = a.callLog();
+    expect(hedge).toMatchObject({ hedgeOf: primary!.id, outcome: 'won' });
+    expect(primary).toMatchObject({ outcome: 'lost' });
+    expect(state.aborted).toBe(1);
+  });
+
+  it('does not hedge when the first chunk arrives in time', async () => {
+    state.scripts.push({ chunks: ['a', 'b'], openDelay: 5 });
+    const a = createFirebaseAdapter(ai, opts(300));
+    expect((await a.run('cloud', req)).text).toBe('ab');
+    expect(state.calls).toHaveLength(1);
+  });
+
+  it('keeps a primary that starts streaming before the hedge does', async () => {
+    state.scripts.push({ chunks: ['primary'], openDelay: 80 });
+    state.scripts.push({ chunks: ['hedge'], openDelay: 800 });
+    const a = createFirebaseAdapter(ai, opts(30));
+    expect((await a.run('cloud', req)).text).toBe('primary');
+    expect(a.callLog().find((c) => c.hedgeOf !== null)?.outcome).toBe('lost');
+  });
+
+  it('uses the hedge when the primary fails while opening', async () => {
+    state.scripts.push({ chunks: [], openDelay: 100, openError: new Error('upstream 500') });
+    state.scripts.push({ chunks: ['saved'], openDelay: 200 });
+    const a = createFirebaseAdapter(ai, opts(30));
+    expect((await a.run('cloud', req)).text).toBe('saved');
+  });
+
+  it('fails with the first error when every attempt fails', async () => {
+    state.scripts.push({ chunks: [], openDelay: 60, openError: new Error('first') });
+    state.scripts.push({ chunks: [], openDelay: 120, openError: new Error('second') });
+    const a = createFirebaseAdapter(ai, opts(20));
+    await expect(a.run('cloud', req)).rejects.toThrow('first');
+  });
+
+  it('hedges at most once per call', async () => {
+    // Slow open triggers the first-chunk hedge; the winner then stalls, but no second hedge.
+    state.scripts.push({ chunks: ['p'], openDelay: 800 });
+    state.scripts.push({ chunks: ['h1 ', 'h2'], gaps: [1, 200] });
+    const a = createFirebaseAdapter(ai, opts(30, 50));
+    expect((await a.run('cloud', req)).text).toBe('h1 h2');
+    expect(state.calls).toHaveLength(2);
   });
 });
 
