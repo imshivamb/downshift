@@ -131,6 +131,16 @@ res.reason; // e.g. 'rule:keyword=refund', 'triage:score=0.85>=0.60', 'cascade:p
 res.servedBy; // 'ON_DEVICE' | 'IN_CLOUD', from inferenceSource
 ```
 
+React apps get a live dashboard in one line with `@imshivamb/downshift-react`:
+
+```tsx
+import { DownshiftDashboard } from '@imshivamb/downshift-react';
+
+<DownshiftDashboard ds={ds} />; // requests, % on-device, cascades, cost avoided, p50 by route, spot-checks
+```
+
+`useDownshiftStats(ds)` gives the same numbers for a custom view.
+
 The core package is pure TypeScript with no runtime dependencies; the router is unit tested against a scripted fake model (`pnpm test`).
 
 ## Repo layout
@@ -139,7 +149,7 @@ The core package is pure TypeScript with no runtime dependencies; the router is 
 | ------------------- | ------------------------------------ | -------------------------------------------------------------------------- |
 | `packages/core`     | `@imshivamb/downshift`               | Router: rules, triage, decide, verify, cascade, spot-check learning, costs |
 | `packages/firebase` | `@imshivamb/downshift-firebase`      | Firebase AI Logic adapter, Remote Config source, Firestore counters        |
-| `packages/react`    | `@imshivamb/downshift-react`         | React bindings                                                             |
+| `packages/react`    | `@imshivamb/downshift-react`         | `useDownshiftStats` and `<DownshiftDashboard />`                           |
 | `apps/downshift`    | `@imshivamb/downshift-app` (private) | The seller app (Vite, React, Tailwind, Dexie)                              |
 | `eval/`             |                                      | Lab dataset and grading rubric                                             |
 | `firebase/`         |                                      | Hosting config, Firestore rules, Remote Config template                    |

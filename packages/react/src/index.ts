@@ -1,2 +1,5 @@
-// useDownshift() and <DownshiftDashboard /> land in milestones 3 and 6.
+export { DownshiftDashboard } from './Dashboard';
+export { useDownshiftStats } from './hooks';
+export { addResult, addSpotCheck, emptyTotals, median, summarizeTotals } from './totals';
+export type { DownshiftTotals } from './totals';
 export type { Route, ServedBy } from '@imshivamb/downshift';
