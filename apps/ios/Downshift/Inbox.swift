@@ -1,3 +1,4 @@
+import FirebaseCore
 import Foundation
 import Observation
 
@@ -32,6 +33,7 @@ final class InboxStore {
     var playing = false
     var toast: String?
     private(set) var deviceStatus: DeviceStatus = .unavailable("Checking…")
+    let firebaseReady = FirebaseApp.app() != nil
 
     @ObservationIgnored let config = ConfigSource()
     @ObservationIgnored private lazy var router = Router(config: config)
@@ -44,6 +46,8 @@ final class InboxStore {
         deviceStatus = router.deviceStatus
         config.onLiveUpdate = { [weak self] text in self?.toast = text }
         await config.start()
+        // For screen recordings and tests: start the demo stream without a tap.
+        if ProcessInfo.processInfo.arguments.contains("-autoplay") { play() }
     }
 
     var handled: Int { messages.filter { $0.reply != nil }.count }

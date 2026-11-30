@@ -21,6 +21,13 @@ struct InboxView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
+                if !store.firebaseReady {
+                    Section {
+                        Label("Cloud is off: add GoogleService-Info.plist (see the README).", systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(Color.cloud)
+                    }
+                }
                 if case .unavailable(let why) = store.deviceStatus {
                     Section {
                         Label(why, systemImage: "cloud")

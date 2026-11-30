@@ -1,3 +1,4 @@
+import FirebaseCore
 import FirebaseRemoteConfig
 import Foundation
 
@@ -19,12 +20,14 @@ struct RouterConfig: Sendable, Equatable {
 
 @MainActor
 final class ConfigSource {
-    private let rc = RemoteConfig.remoteConfig()
+    /// nil when Firebase isn't configured (no GoogleService-Info.plist): defaults apply.
+    private let rc: RemoteConfig? = FirebaseApp.app() == nil ? nil : RemoteConfig.remoteConfig()
     private(set) var current = RouterConfig()
     /// Called with a short description when a published change arrives in real time.
     var onLiveUpdate: ((String) -> Void)?
 
     init() {
+        guard let rc else { return }
         let settings = RemoteConfigSettings()
         settings.minimumFetchInterval = 60
         rc.configSettings = settings
@@ -44,12 +47,13 @@ final class ConfigSource {
     }
 
     func start() async {
+        guard let rc else { return }
         _ = try? await rc.fetchAndActivate()
         current = read()
         // Real-time: a template published in the console applies to the next message.
         rc.addOnConfigUpdateListener { [weak self] _, error in
             guard error == nil, let self else { return }
-            self.rc.activate { _, _ in
+            rc.activate { _, _ in
                 Task { @MainActor in
                     let before = self.current
                     self.current = self.read()
@@ -66,6 +70,7 @@ final class ConfigSource {
 
     private func read() -> RouterConfig {
         var c = RouterConfig()
+        guard let rc else { return c }
         let threshold = rc.configValue(forKey: "ds_threshold_default").numberValue.doubleValue
         if (0...1).contains(threshold) { c.thresholdDefault = threshold }
         let chars = rc.configValue(forKey: "ds_preroute_max_chars").numberValue.intValue

@@ -1,4 +1,5 @@
 import FirebaseAILogic
+import FirebaseCore
 import FoundationModels
 import Foundation
 
@@ -183,7 +184,8 @@ enum Checks {
 @MainActor
 final class Router {
     private let config: ConfigSource
-    private let ai = FirebaseAI.firebaseAI(backend: .googleAI())
+    /// nil without a GoogleService-Info.plist: replies stay on-device.
+    private lazy var ai: FirebaseAI? = FirebaseApp.app() == nil ? nil : FirebaseAI.firebaseAI(backend: .googleAI())
 
     init(config: ConfigSource) { self.config = config }
 
@@ -229,6 +231,7 @@ final class Router {
     }
 
     private func inCloud(_ message: String) async throws -> String {
+        guard let ai else { throw RouterError.noFirebase }
         let name = config.current.cloudModel
         guard !name.isEmpty else { throw RouterError.noCloudModel }
         let model = ai.geminiLanguageModel(name: name)
@@ -302,8 +305,11 @@ final class Router {
 
 enum RouterError: LocalizedError {
     case noCloudModel
+    case noFirebase
     var errorDescription: String? {
         switch self {
+        case .noFirebase: "Add GoogleService-Info.plist to enable cloud replies (see the README)."
+
         case .noCloudModel: "Set ds_cloud_model in Remote Config to a Gemini model to enable cloud replies."
         }
     }
