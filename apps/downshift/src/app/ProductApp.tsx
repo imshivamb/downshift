@@ -9,6 +9,7 @@ import { startInbox } from '@/lib/inbox';
 import { initModel } from '@/lib/model';
 import { freshenDemoClock } from '@/lib/stream';
 import { startTuning } from '@/lib/tuning';
+import { Lab } from './lab/Lab';
 import { Learning } from './learning/Learning';
 import { isOnboarded, loadShop, useShop } from '@/lib/shop-store';
 import { navigate, pathOf, useApp, type View } from '@/lib/store';
@@ -83,12 +84,16 @@ export function ProductApp() {
 
 function Screen() {
   const view = useApp((s) => s.view);
-  return view === 'shop' ? <ShopSetup /> : view === 'learning' ? <Learning /> : <Inbox />;
+  if (view === 'shop') return <ShopSetup />;
+  if (view === 'learning') return <Learning />;
+  if (view === 'lab') return <Lab />;
+  return <Inbox />;
 }
 
 const NAV: { value: View; label: string }[] = [
   { value: 'inbox', label: 'Inbox' },
   { value: 'learning', label: 'Learning' },
+  { value: 'lab', label: 'Lab' },
   { value: 'shop', label: 'Shop' },
 ];
 
@@ -125,7 +130,7 @@ function TopBar() {
             href="/dev"
             className="hidden h-8 items-center rounded-lg px-3 text-[0.88rem] text-muted-foreground hover:text-ink md:flex"
           >
-            Router lab
+            Playground
           </a>
         )}
       </nav>

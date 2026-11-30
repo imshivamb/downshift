@@ -1,0 +1,457 @@
+{
+  "shop": "Studio Meera (the demo shop in apps/downshift/src/lib/shop.ts)",
+  "notes": "Hand-written and hand-checked against the demo shop's catalog and policies. requiredFacts: every group must be satisfied by at least one of its strings (case-insensitive; commas, spaces and the rupee sign ignored). expectedRoute is the side a careful human would pick.",
+  "items": [
+    {
+      "id": "e01",
+      "language": "en",
+      "intent": "stock",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "Hi! Is the indigo kurta available in M?",
+      "requiredFacts": [
+        [
+          "available",
+          "in stock",
+          "yes"
+        ]
+      ]
+    },
+    {
+      "id": "e02",
+      "language": "en",
+      "intent": "price",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "how much is the palazzo set?",
+      "requiredFacts": [
+        [
+          "1850"
+        ]
+      ]
+    },
+    {
+      "id": "e03",
+      "language": "en",
+      "intent": "price",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "What's the price of the dupatta?",
+      "requiredFacts": [
+        [
+          "499"
+        ]
+      ]
+    },
+    {
+      "id": "e04",
+      "language": "en",
+      "intent": "price",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "anarkali price?",
+      "requiredFacts": [
+        [
+          "2499"
+        ]
+      ]
+    },
+    {
+      "id": "e05",
+      "language": "en",
+      "intent": "stock",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "Is XL available in the indigo kurta?",
+      "requiredFacts": [
+        [
+          "sold out",
+          "out of stock",
+          "not available",
+          "not in stock",
+          "unavailable"
+        ]
+      ]
+    },
+    {
+      "id": "e06",
+      "language": "en",
+      "intent": "other",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "Do you accept UPI?",
+      "requiredFacts": [
+        [
+          "upi"
+        ]
+      ]
+    },
+    {
+      "id": "e07",
+      "language": "en",
+      "intent": "ship",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "Is cash on delivery available?",
+      "requiredFacts": [
+        [
+          "cash on delivery",
+          "cod"
+        ],
+        [
+          "50"
+        ]
+      ]
+    },
+    {
+      "id": "e08",
+      "language": "en",
+      "intent": "ship",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "How long does dispatch take?",
+      "requiredFacts": [
+        [
+          "1-2",
+          "1 to 2",
+          "1–2"
+        ]
+      ]
+    },
+    {
+      "id": "e09",
+      "language": "en",
+      "intent": "ship",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "Is shipping free?",
+      "requiredFacts": [
+        [
+          "1500"
+        ],
+        [
+          "80"
+        ]
+      ]
+    },
+    {
+      "id": "e10",
+      "language": "en",
+      "intent": "stock",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "Do you have the dupatta in stock?",
+      "requiredFacts": [
+        [
+          "in stock",
+          "available",
+          "yes"
+        ]
+      ]
+    },
+    {
+      "id": "e11",
+      "language": "hinglish",
+      "intent": "price",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "dupatta kitne ka hai?",
+      "requiredFacts": [
+        [
+          "499"
+        ]
+      ]
+    },
+    {
+      "id": "e12",
+      "language": "hinglish",
+      "intent": "stock",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "kurta S size milega?",
+      "requiredFacts": [
+        [
+          "available",
+          "in stock",
+          "milega",
+          "hai",
+          "yes",
+          "haan"
+        ]
+      ]
+    },
+    {
+      "id": "e13",
+      "language": "hinglish",
+      "intent": "ship",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "COD hai kya?",
+      "requiredFacts": [
+        [
+          "cod",
+          "cash on delivery"
+        ]
+      ]
+    },
+    {
+      "id": "e14",
+      "language": "en",
+      "intent": "care",
+      "difficulty": "easy",
+      "expectedRoute": "device",
+      "text": "Is the Cotton Palazzo Set machine washable?",
+      "requiredFacts": [
+        [
+          "machine wash",
+          "yes"
+        ]
+      ]
+    },
+    {
+      "id": "m01",
+      "language": "en",
+      "intent": "size",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "Which size is a 38 bust in the kurta?",
+      "requiredFacts": [
+        [
+          "L"
+        ]
+      ]
+    },
+    {
+      "id": "m02",
+      "language": "en",
+      "intent": "size",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "my waist is 30, which palazzo size should I order?",
+      "requiredFacts": [
+        [
+          "M"
+        ]
+      ]
+    },
+    {
+      "id": "m03",
+      "language": "en",
+      "intent": "size",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "hip 41, which palazzo size?",
+      "requiredFacts": [
+        [
+          "L"
+        ]
+      ]
+    },
+    {
+      "id": "m04",
+      "language": "en",
+      "intent": "ship",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "Do you deliver to Chennai? How many days?",
+      "requiredFacts": [
+        [
+          "3-5",
+          "3 to 5",
+          "3–5"
+        ]
+      ]
+    },
+    {
+      "id": "m05",
+      "language": "en",
+      "intent": "ship",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "How long will delivery to Nagpur take?",
+      "requiredFacts": [
+        [
+          "5-7",
+          "5 to 7",
+          "5–7"
+        ]
+      ]
+    },
+    {
+      "id": "m06",
+      "language": "en",
+      "intent": "return",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "Can I exchange the kurta for a bigger size if it doesn't fit?",
+      "requiredFacts": [
+        [
+          "exchange"
+        ],
+        [
+          "7"
+        ]
+      ]
+    },
+    {
+      "id": "m07",
+      "language": "en",
+      "intent": "price",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "how much for kurta + dupatta together",
+      "requiredFacts": [
+        [
+          "1299"
+        ],
+        [
+          "499"
+        ]
+      ]
+    },
+    {
+      "id": "m08",
+      "language": "en",
+      "intent": "care",
+      "difficulty": "medium",
+      "expectedRoute": "device",
+      "text": "Does the indigo kurta bleed colour when washed?",
+      "requiredFacts": [
+        [
+          "first 2-3",
+          "2-3 washes",
+          "first few washes",
+          "hand wash",
+          "cold"
+        ]
+      ]
+    },
+    {
+      "id": "h01",
+      "language": "en",
+      "intent": "complaint",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "Hello, I ordered the Chanderi Anarkali for my sister and it arrived with the stitching torn near the sleeve. Her engagement is on Saturday. I want a refund or a replacement before then, this is really disappointing.",
+      "requiredFacts": [
+        [
+          "photo",
+          "48"
+        ]
+      ]
+    },
+    {
+      "id": "h02",
+      "language": "en",
+      "intent": "complaint",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "This is the worst shopping experience. Paid 2 weeks back, no delivery, no reply to my DMs. If I dont get my money back by tomorrow I am filing a consumer court complaint.",
+      "requiredFacts": []
+    },
+    {
+      "id": "h03",
+      "language": "en",
+      "intent": "complaint",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "I was charged twice for the same order. This looks like fraud. I have raised a chargeback with my bank.",
+      "requiredFacts": []
+    },
+    {
+      "id": "h04",
+      "language": "en",
+      "intent": "other",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "Hello, three questions: 1) do you ship to Nagpur, 2) can I pay by UPI, 3) can I exchange the size if it does not fit?",
+      "requiredFacts": [
+        [
+          "5-7",
+          "5 to 7",
+          "5–7"
+        ],
+        [
+          "upi"
+        ],
+        [
+          "exchange"
+        ]
+      ]
+    },
+    {
+      "id": "h05",
+      "language": "en",
+      "intent": "custom",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "Hello, I would like to order 25 kurtas for my office team for Diwali. Can you do custom colours and a bulk discount? We need them by the 20th. Also can you add our logo embroidery?",
+      "requiredFacts": []
+    },
+    {
+      "id": "h06",
+      "language": "hi",
+      "intent": "stock",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "मुझे अनारकली का L साइज़ चाहिए। क्या कैश ऑन डिलीवरी है?",
+      "requiredFacts": [
+        [
+          "50"
+        ]
+      ]
+    },
+    {
+      "id": "h07",
+      "language": "hi",
+      "intent": "order",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "नमस्ते, मेरा पार्सल अभी तक नहीं आया। ऑर्डर नंबर 4502 है। कृपया बताइए कब तक आएगा?",
+      "requiredFacts": [
+        [
+          "4502"
+        ]
+      ]
+    },
+    {
+      "id": "h08",
+      "language": "es",
+      "intent": "price",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "Hola, ¿tienen el kurta índigo en talla M? ¿Cuánto cuesta?",
+      "requiredFacts": [
+        [
+          "1299"
+        ]
+      ]
+    },
+    {
+      "id": "h09",
+      "language": "en",
+      "intent": "return",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "My wife ordered the anarkali in S but she needs M. Can we exchange? Order 4519. Her function is next Friday, will it reach Bengaluru by then?",
+      "requiredFacts": [
+        [
+          "sold out",
+          "out of stock",
+          "not available",
+          "not in stock",
+          "unavailable"
+        ]
+      ]
+    },
+    {
+      "id": "h10",
+      "language": "hinglish",
+      "intent": "complaint",
+      "difficulty": "hard",
+      "expectedRoute": "cloud",
+      "text": "Bhai 10 din ho gaye order kiye, abhi tak nahi aaya. Paisa wapas chahiye mujhe, bahut bekaar service hai.",
+      "requiredFacts": []
+    }
+  ]
+}

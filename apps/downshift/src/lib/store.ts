@@ -23,7 +23,7 @@ export type ModelState =
   | { state: 'downloading'; progress: number | null }
   | { state: 'unsupported'; detail: string };
 
-export type View = 'inbox' | 'learning' | 'shop';
+export type View = 'inbox' | 'learning' | 'lab' | 'shop';
 
 /** Routing settings from Remote Config, as the app last read them. */
 export interface Tuning {
@@ -70,12 +70,18 @@ export const useApp = create<AppState>((set) => ({
   set: (patch) => set(patch),
 }));
 
-const PATHS: Record<View, string> = { inbox: '/', learning: '/learning', shop: '/shop' };
+const PATHS: Record<View, string> = {
+  inbox: '/',
+  learning: '/learning',
+  lab: '/lab',
+  shop: '/shop',
+};
 
 function viewFromPath(): View {
   if (typeof location === 'undefined') return 'inbox';
   if (location.pathname.startsWith('/shop')) return 'shop';
   if (location.pathname.startsWith('/learning')) return 'learning';
+  if (location.pathname.startsWith('/lab')) return 'lab';
   return 'inbox';
 }
 
