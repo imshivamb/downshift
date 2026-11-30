@@ -93,8 +93,8 @@ Set up the Firebase project once:
 1. **Web app:** Project settings → Your apps → add a Web app. Copy its config into `apps/downshift/.env.local`.
 2. **AI Logic:** Build → AI Logic → Get started → **Gemini Developer API**.
 3. **App Check:** App Check → Apps → your web app → **reCAPTCHA Enterprise** → paste the site key into `VITE_RECAPTCHA_ENTERPRISE_SITE_KEY`. For local runs, leave `VITE_APPCHECK_DEBUG_TOKEN` empty: the browser console prints a debug token on first load. Add it under App Check → Apps → ⋮ → **Manage debug tokens**, then put it in `.env.local` to keep it.
-4. **Remote Config:** from `firebase/`, run `firebase deploy --only remoteconfig` to import [the template](firebase/remoteconfig.template.json). Set `ds_cloud_model`, `ds_grader_model` and the `ds_price_*` values in the console; Downshift never hardcodes model names or prices.
-5. **Firestore and Auth:** create a Firestore database, enable **Anonymous** sign-in, and run `firebase deploy --only firestore:rules` from `firebase/`.
+4. **Remote Config:** from the repo root, run `firebase deploy --only remoteconfig` to import [the template](firebase/remoteconfig.template.json). Set `ds_cloud_model`, `ds_grader_model` and the `ds_price_*` values in the console; Downshift never hardcodes model names or prices.
+5. **Firestore and Auth:** create a Firestore database, enable **Anonymous** sign-in, and run `firebase deploy --only firestore:rules` from the repo root.
 
 Without step 5 the app works; only the anonymous counters are skipped. `/dev` (dev builds only) has a router playground with per-call timings.
 
