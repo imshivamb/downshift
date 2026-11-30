@@ -76,7 +76,8 @@ export function routeLabel(route: Route, reason: string, language?: Language): R
       return {
         side: 'device',
         short: 'private',
-        explain: 'Pinned to this laptop: this message never leaves it.',
+        explain:
+          'This message has personal details, so it was answered on this laptop and never sent to the cloud.',
       };
     }
     return {

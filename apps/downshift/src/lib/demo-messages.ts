@@ -74,6 +74,13 @@ const ROWS: Row[] = [
   ],
   ['Sneha Kulkarni', '@sneha.kulkarni', 'instagram', 4, 'Do you have the dupatta in stock?'],
   [
+    'Anjali Menon',
+    '+91 98470 55120',
+    'whatsapp',
+    5,
+    'Hi, I want the indigo kurta in L. Please send it to Flat 302, Sai Residency, Andheri East, Mumbai 400069. You can call me on 98470 55120 before delivery.',
+  ],
+  [
     'Arjun Kapoor',
     'arjun.k@example.com',
     'email',

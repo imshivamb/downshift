@@ -1,5 +1,6 @@
 import {
   applyRules,
+  DownshiftError,
   estimateTokens,
   type RunResult,
   type SpotCheckOutcome,
@@ -17,7 +18,9 @@ import {
   resolveIntent,
   routeLabel,
 } from './labels';
-import { shopFacts } from './shop';
+import { personalDetails } from './privacy';
+import { getShop, shopFacts } from './shop';
+import type { TaskName } from './tasks';
 import { clearLive, setLive, useApp } from './store';
 
 /**
@@ -127,7 +130,7 @@ async function processOne(id: string): Promise<void> {
 
   let runId: number | null = null;
   const done = runtime.ds
-    .run(msg.replyAnyway ? 'replyAnyway' : 'reply', {
+    .run(taskFor(msg), {
       input: msg.text,
       context: shopFacts(),
       onStart: (rid) => {
@@ -141,7 +144,7 @@ async function processOne(id: string): Promise<void> {
       return saving.finally(() => saves.delete(id));
     })
     .catch((e: unknown) =>
-      db.messages.update(id, { status: 'ready', error: errorMessage(e) }).then(() => undefined),
+      db.messages.update(id, { status: 'ready', error: draftError(msg, e) }).then(() => undefined),
     )
     .finally(() => {
       clearLive(id);
@@ -150,6 +153,21 @@ async function processOne(id: string): Promise<void> {
       release();
     });
   await Promise.race([done, deviceFree]);
+}
+
+/** Personal details pin a message to this laptop (when the shop keeps that setting on). */
+function taskFor(msg: StoredMessage): TaskName {
+  if (msg.replyAnyway) return 'replyAnyway';
+  const pin = getShop().keepPersonalOnDevice ?? true;
+  return pin && personalDetails(msg.text).length ? 'replyPrivate' : 'reply';
+}
+
+function draftError(msg: StoredMessage, e: unknown): string {
+  if (e instanceof DownshiftError && e.code === 'device-unavailable') {
+    const what = personalDetails(msg.text).join(' and ') || 'personal details';
+    return `This message has a ${what}, so it stays on this laptop, but Gemini Nano isn’t available in this browser. Reply by hand, or turn off the privacy pin in Shop → Privacy.`;
+  }
+  return errorMessage(e);
 }
 
 async function saveResult(msg: StoredMessage, r: RunResult, offline: boolean) {

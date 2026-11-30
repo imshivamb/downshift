@@ -45,6 +45,11 @@ export interface ShopProfile {
   /** Business days, as ranges like "3-5". */
   deliveryDays: { metro: string; other: string };
   policies: Policies;
+  /**
+   * Messages with a phone number, email or postal address are answered on this laptop
+   * only, never sent to the cloud. Missing on profiles saved before it existed (= on).
+   */
+  keepPersonalOnDevice?: boolean;
 }
 
 export const DEMO_SHOP: ShopProfile = {

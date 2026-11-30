@@ -19,12 +19,13 @@ import {
 } from '@/lib/shop';
 import { resetShop, saveShop, useShop } from '@/lib/shop-store';
 
-type Section = 'voice' | 'catalog' | 'sizes' | 'policies';
+type Section = 'voice' | 'catalog' | 'sizes' | 'policies' | 'privacy';
 const SECTIONS: { value: Section; label: string; hint: string }[] = [
   { value: 'voice', label: 'Shop and tone', hint: 'How replies sound' },
   { value: 'catalog', label: 'Catalog', hint: 'Products, prices, stock' },
   { value: 'sizes', label: 'Size chart', hint: 'For size questions' },
   { value: 'policies', label: 'Delivery and policies', hint: 'Shipping, returns, payment' },
+  { value: 'privacy', label: 'Privacy', hint: 'What never leaves this laptop' },
 ];
 
 /**
@@ -102,6 +103,7 @@ export function ShopSetup() {
           {section === 'catalog' && <CatalogSection shop={shop} update={update} />}
           {section === 'sizes' && <SizeSection shop={shop} update={update} />}
           {section === 'policies' && <PolicySection shop={shop} update={update} />}
+          {section === 'privacy' && <PrivacySection shop={shop} update={update} />}
           <Button
             variant="ghost"
             size="sm"
@@ -576,6 +578,45 @@ const cities = (s: string) =>
     .split(',')
     .map((c) => c.trim())
     .filter(Boolean);
+
+function PrivacySection({ shop, update }: SectionProps) {
+  const on = shop.keepPersonalOnDevice ?? true;
+  return (
+    <Panel
+      title="Privacy"
+      intro="Customer messages are stored only in this browser. Most replies are written here too; these rules decide what the cloud may never see."
+    >
+      <label className="flex cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          className="mt-1 size-4 accent-indigo"
+          checked={on}
+          onChange={(e) => update({ keepPersonalOnDevice: e.target.checked })}
+        />
+        <span>
+          <span className="block text-[0.9rem] font-medium">
+            Keep messages with personal details on this laptop
+          </span>
+          <span className="mt-0.5 block text-[0.8rem] leading-relaxed text-muted-foreground">
+            A message with a phone number, email address or postal address is answered by Gemini
+            Nano only, and is never sent to the cloud, even for a spot-check. Without Gemini Nano,
+            those messages are left for you to answer.
+          </span>
+        </span>
+      </label>
+      <ul className="mt-5 space-y-1.5 border-t pt-4 text-[0.8rem] text-ink/70">
+        <li>
+          Messages and replies are saved only in this browser. Your Firebase project gets anonymous
+          counts, never message text.
+        </li>
+        <li>
+          Cloud replies and spot-checks send the message and your shop details to Gemini through
+          Firebase AI Logic.
+        </li>
+      </ul>
+    </Panel>
+  );
+}
 
 function PolicySection({ shop, update }: SectionProps) {
   const setPolicy = (key: keyof Policies, value: string) =>
