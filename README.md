@@ -61,7 +61,7 @@ Every model call goes through Firebase AI Logic hybrid inference with explicit `
 
 ## Try it
 
-**Hosted app:** _link added at deploy_
+**Hosted app:** https://downshift-hybrid.web.app
 
 Use desktop Chrome. Without Gemini Nano the app still works in cloud-only mode and says so; to see on-device routing, turn Nano on:
 

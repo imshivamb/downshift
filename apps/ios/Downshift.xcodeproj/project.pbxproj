@@ -12,6 +12,7 @@
 		656ECCAD33447DC1C9BABA26 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A6279F1E7BF43854D97CBF1F /* FirebaseCore */; };
 		6DDD0897115175E7A764F6E4 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89997A4EEE36B7A4268D69DD /* Router.swift */; };
 		883C174B2ED6967427305E01 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FF4666F3E5DC9AFBE38AFB /* Config.swift */; };
+		91A0945DA5B7BC2254AFADC3 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 76C5358DBAB4B2D8781F3B0C /* GoogleService-Info.plist */; };
 		B572AF4017422EB4389ECA04 /* Shop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E0E061DEE0474FF9893C410 /* Shop.swift */; };
 		B5C502F8277D1CC29CF0AB94 /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = E3FF3EE2FEC32CCAD6B174F0 /* FirebaseRemoteConfig */; };
 		E99488CCDF9CBCBEB1DE9EA5 /* DownshiftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C15D3A549FD9A2499635EDC /* DownshiftApp.swift */; };
@@ -23,6 +24,7 @@
 		1C15D3A549FD9A2499635EDC /* DownshiftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownshiftApp.swift; sourceTree = "<group>"; };
 		21FF4666F3E5DC9AFBE38AFB /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
 		65FC68F3FE996A8657E674BD /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
+		76C5358DBAB4B2D8781F3B0C /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		852C229D40B36008FED6C320 /* Downshift.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Downshift.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		89997A4EEE36B7A4268D69DD /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
 		8E0E061DEE0474FF9893C410 /* Shop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shop.swift; sourceTree = "<group>"; };
@@ -65,6 +67,7 @@
 			children = (
 				21FF4666F3E5DC9AFBE38AFB /* Config.swift */,
 				1C15D3A549FD9A2499635EDC /* DownshiftApp.swift */,
+				76C5358DBAB4B2D8781F3B0C /* GoogleService-Info.plist */,
 				F152B69977B7203583195D2A /* Inbox.swift */,
 				89997A4EEE36B7A4268D69DD /* Router.swift */,
 				8E0E061DEE0474FF9893C410 /* Shop.swift */,
@@ -81,6 +84,7 @@
 			buildConfigurationList = CDBD977A685D72BF689A7568 /* Build configuration list for PBXNativeTarget "Downshift" */;
 			buildPhases = (
 				FF3D8C1F3EEE9C1449C2FCBC /* Sources */,
+				B89799E09E5FD72E45C9EB28 /* Resources */,
 				26D6335A3D9BA481116F6F3E /* Frameworks */,
 			);
 			buildRules = (
@@ -133,6 +137,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B89799E09E5FD72E45C9EB28 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				91A0945DA5B7BC2254AFADC3 /* GoogleService-Info.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		FF3D8C1F3EEE9C1449C2FCBC /* Sources */ = {
