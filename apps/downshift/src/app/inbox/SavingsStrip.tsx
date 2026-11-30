@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import { cn } from 'cn';
 import type { StoredMessage } from '@/lib/db';
+import { markRead } from '@/lib/inbox';
 import { formatSeconds } from '@/lib/labels';
 import { navigate, useApp } from '@/lib/store';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -11,6 +12,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
  */
 export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
   const live = useApp((s) => s.live);
+  const selectedId = useApp((s) => s.selectedId);
+  const set = useApp((s) => s.set);
+  const open = (id: string) => {
+    set({ selectedId: id, showDetail: true, filter: 'all' });
+    void markRead(id);
+  };
   const replies = messages.flatMap((m) => (m.reply && !m.spam ? [m.reply] : []));
   // Spam is handled on this laptop too: screened, with no reply and no cloud call.
   const screened = messages.filter((m) => m.spam).length;
@@ -112,8 +119,8 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
         </div>
         <div
           className="flex h-5 items-end gap-[3px]"
-          role="img"
-          aria-label={`${onDevice} of ${handled} messages handled on this laptop`}
+          role="group"
+          aria-label={`${onDevice} of ${handled} messages handled on this laptop. Select a tick to open its message.`}
         >
           {ordered.length === 0 && <div className="h-1.5 w-full rounded-full bg-muted" />}
           {ordered.map((m) => {
@@ -121,20 +128,25 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
             const working = !!live[m.id];
             const cascade = r?.route === 'device->cloud';
             return (
-              <motion.span
+              <motion.button
+                type="button"
                 key={m.id}
+                onClick={() => open(m.id)}
+                title={`${m.customer}${r ? (cascade ? ': double-checked by cloud' : r.servedBy === 'ON_DEVICE' ? ': on this laptop' : ': cloud') : m.spam ? ': spam' : ''}`}
+                aria-label={`Open ${m.customer}'s message`}
                 initial={{ scaleY: 0, opacity: 0 }}
                 animate={{ scaleY: 1, opacity: 1 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 26 }}
                 className={cn(
-                  'relative h-full max-w-6 min-w-[3px] flex-1 origin-bottom overflow-hidden rounded-[3px]',
+                  'relative h-full max-w-6 min-w-[3px] flex-1 origin-bottom cursor-pointer overflow-hidden rounded-[3px] outline-none transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring/60',
+                  m.id === selectedId && 'ring-2 ring-ink/70 ring-offset-1',
                   !r &&
                     (working ? 'animate-pulse bg-indigo/30' : m.spam ? 'bg-device/30' : 'bg-muted'),
                   r && (r.servedBy === 'ON_DEVICE' ? 'bg-device' : 'bg-cloud'),
                 )}
               >
                 {cascade && <span className="absolute inset-x-0 bottom-0 h-1/3 bg-device" />}
-              </motion.span>
+              </motion.button>
             );
           })}
         </div>
