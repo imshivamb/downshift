@@ -45,7 +45,7 @@ export function ProductApp() {
         await freshenDemoClock();
         await startInbox(runtime);
         void startTuning(runtime);
-        setBoot({ state: 'ready', runtime, onboarded: await isOnboarded() });
+        setBoot({ state: 'ready', runtime, onboarded: (await isOnboarded()) && !forceWelcome() });
       } catch (e) {
         setBoot({
           state: 'error',
@@ -81,6 +81,9 @@ export function ProductApp() {
     </TooltipProvider>
   );
 }
+
+/** `/?welcome` shows the welcome screen again, e.g. for a demo recording. */
+const forceWelcome = () => new URLSearchParams(location.search).has('welcome');
 
 function Screen() {
   const view = useApp((s) => s.view);
