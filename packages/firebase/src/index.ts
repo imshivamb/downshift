@@ -11,3 +11,5 @@ export { createRemoteConfigSource, RC_KEYS } from './config-source';
 export type { RemoteConfigSource } from './config-source';
 export { checkDeviceAvailability, DEVICE_CREATE_OPTIONS } from './device';
 export type { DeviceAvailability } from './device';
+export { createSpotCheckAggregate, bucketDocId } from './aggregate';
+export type { SpotCheckAggregate } from './aggregate';

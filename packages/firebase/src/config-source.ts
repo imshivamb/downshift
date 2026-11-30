@@ -1,9 +1,11 @@
 import type { FirebaseApp } from 'firebase/app';
 import {
+  activate,
   ensureInitialized,
   fetchAndActivate,
   getRemoteConfig,
   getValue,
+  onConfigUpdate,
   type RemoteConfig,
 } from 'firebase/remote-config';
 import {
@@ -19,6 +21,7 @@ export const RC_KEYS = {
   thresholdOverrides: 'ds_threshold_overrides',
   spotCheckRate: 'ds_spotcheck_rate',
   targetPassRate: 'ds_target_pass_rate',
+  learningMinSamples: 'ds_learning_min_samples',
   maxDeviceInputTokens: 'ds_max_device_input_tokens',
   priceInputPer1k: 'ds_price_input_per_1k',
   priceOutputPer1k: 'ds_price_output_per_1k',
@@ -47,6 +50,14 @@ export interface RemoteConfigSource extends ConfigSource {
   readonly lastError: unknown;
   /** Resolves when the initial background fetch settles (true = fetched). */
   readonly ready: Promise<boolean>;
+  /**
+   * Listens for real-time updates: when a template is published in the console, the new
+   * values are activated and `listener` gets the changed parameter keys. Routing reads
+   * the config per request, so the next request already uses them. Returns unsubscribe.
+   */
+  onUpdate(listener: (changedKeys: string[]) => void): () => void;
+  /** The last real-time listener error, if any (e.g. the Realtime API is disabled). */
+  readonly liveError: unknown;
 }
 
 const nonNegative = (v: number, fallback: number) => (Number.isFinite(v) && v >= 0 ? v : fallback);
@@ -83,6 +94,7 @@ export async function createRemoteConfigSource(
     [RC_KEYS.thresholdOverrides]: JSON.stringify(DEFAULT_CONFIG.thresholdOverrides),
     [RC_KEYS.spotCheckRate]: DEFAULT_CONFIG.spotCheckRate,
     [RC_KEYS.targetPassRate]: DEFAULT_CONFIG.targetPassRate,
+    [RC_KEYS.learningMinSamples]: DEFAULT_CONFIG.learningMinSamples,
     [RC_KEYS.maxDeviceInputTokens]: DEFAULT_CONFIG.maxDeviceInputTokens,
     [RC_KEYS.priceInputPer1k]: DEFAULT_CONFIG.priceInputPer1k,
     [RC_KEYS.priceOutputPer1k]: DEFAULT_CONFIG.priceOutputPer1k,
@@ -117,6 +129,29 @@ export async function createRemoteConfigSource(
   }
   const ready = refresh();
 
+  let liveError: unknown = null;
+  const updateListeners = new Set<(changedKeys: string[]) => void>();
+  let unsubscribeLive: (() => void) | null = null;
+  const startLive = () => {
+    unsubscribeLive ??= onConfigUpdate(rc, {
+      next: async (update) => {
+        try {
+          await activate(rc);
+          liveError = null;
+          const keys = [...update.getUpdatedKeys()];
+          updateListeners.forEach((l) => l(keys));
+        } catch (e) {
+          liveError = e;
+        }
+      },
+      error: (e) => {
+        liveError = e;
+        console.warn('[downshift] Remote Config real-time updates stopped', e);
+      },
+      complete: () => {},
+    });
+  };
+
   const num = (key: string) => getValue(rc, key).asNumber();
   const bool = (key: string) => getValue(rc, key).asBoolean();
 
@@ -127,6 +162,20 @@ export async function createRemoteConfigSource(
     },
     refresh,
     ready,
+    get liveError() {
+      return liveError;
+    },
+    onUpdate(listener) {
+      updateListeners.add(listener);
+      startLive();
+      return () => {
+        updateListeners.delete(listener);
+        if (!updateListeners.size && unsubscribeLive) {
+          unsubscribeLive();
+          unsubscribeLive = null;
+        }
+      };
+    },
     cloudModel: () => getValue(rc, 'ds_cloud_model').asString().trim(),
     graderModel: () => getValue(rc, 'ds_grader_model').asString().trim(),
     cloudThinking: () => getValue(rc, 'ds_cloud_thinking').asString().trim(),
@@ -138,6 +187,7 @@ export async function createRemoteConfigSource(
         thresholdOverrides: parseJson(getValue(rc, RC_KEYS.thresholdOverrides).asString()),
         spotCheckRate: num(RC_KEYS.spotCheckRate),
         targetPassRate: num(RC_KEYS.targetPassRate),
+        learningMinSamples: num(RC_KEYS.learningMinSamples),
         maxDeviceInputTokens: num(RC_KEYS.maxDeviceInputTokens),
         priceInputPer1k: num(RC_KEYS.priceInputPer1k),
         priceOutputPer1k: num(RC_KEYS.priceOutputPer1k),

@@ -1,6 +1,6 @@
 import type { BucketStats, StatsStore } from './types';
 
-/** In-memory StatsStore. IndexedDB and Firestore implementations come in milestone 5. */
+/** In-memory StatsStore. Apps persist stats with their own store (e.g. IndexedDB). */
 export class MemoryStatsStore implements StatsStore {
   private readonly buckets = new Map<string, BucketStats>();
 

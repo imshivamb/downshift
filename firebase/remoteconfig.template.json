@@ -28,6 +28,13 @@
       "valueType": "NUMBER",
       "description": "Bucket quality target. Buckets below it raise their threshold."
     },
+    "ds_learning_min_samples": {
+      "defaultValue": {
+        "value": "5"
+      },
+      "valueType": "NUMBER",
+      "description": "Spot-check grades a bucket needs before its own pass rate moves its threshold; until then it learns from its question type."
+    },
     "ds_max_device_input_tokens": {
       "defaultValue": {
         "value": "1500"

@@ -89,6 +89,8 @@ export function decide(
   stats: BucketStats | undefined,
   config: DownshiftConfig,
   w: DecideWeights = DEFAULT_WEIGHTS,
+  /** Which bucket `stats` belongs to, when learning backed off to the question type. */
+  statsBucket?: string,
 ): Decision {
   const bucket = bucketKey(task, signals);
   const factors = {
@@ -104,7 +106,10 @@ export function decide(
   const score = (1 - w.passRate) * triageScore + w.passRate * factors.passRate;
 
   const base = baseThreshold(bucket, config);
-  const adjustment = learnedAdjustment(stats, config.targetPassRate, w);
+  const adjustment = learnedAdjustment(stats, config.targetPassRate, {
+    ...w,
+    minSamples: config.learningMinSamples,
+  });
   const threshold = clamp(base.value + adjustment, 0, 1);
 
   return {
@@ -115,6 +120,7 @@ export function decide(
     factors,
     thresholdSource: base.source,
     learnedAdjustment: adjustment,
+    statsBucket: statsBucket ?? bucket,
   };
 }
 

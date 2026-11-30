@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Side } from '@imshivamb/downshift';
+import type { DownshiftConfig, Side } from '@imshivamb/downshift';
 
 /** Transient, in-memory UI state. Durable data lives in IndexedDB (see db.ts). */
 
@@ -23,7 +23,20 @@ export type ModelState =
   | { state: 'downloading'; progress: number | null }
   | { state: 'unsupported'; detail: string };
 
-export type View = 'inbox' | 'shop';
+export type View = 'inbox' | 'learning' | 'shop';
+
+/** Routing settings from Remote Config, as the app last read them. */
+export interface Tuning {
+  config: DownshiftConfig;
+  /** 'remote': fetched from the console; 'cached'/'defaults' when the fetch failed. */
+  source: 'remote' | 'cached';
+  /** Real-time updates are connected. */
+  live: boolean;
+  /** When values last changed while the app was open. */
+  updatedAt: number | null;
+  /** Config fields that changed in that update. */
+  changed: (keyof DownshiftConfig)[];
+}
 export type Filter = 'all' | 'review' | 'done';
 export type Speed = 1 | 5;
 
@@ -39,6 +52,7 @@ interface AppState {
   model: ModelState;
   online: boolean;
   stream: { playing: boolean; speed: Speed; remaining: number };
+  tuning: Tuning | null;
   set: (patch: Partial<Omit<AppState, 'set'>>) => void;
 }
 
@@ -52,17 +66,23 @@ export const useApp = create<AppState>((set) => ({
   model: { state: 'checking' },
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
   stream: { playing: false, speed: 1, remaining: 0 },
+  tuning: null,
   set: (patch) => set(patch),
 }));
 
+const PATHS: Record<View, string> = { inbox: '/', learning: '/learning', shop: '/shop' };
+
 function viewFromPath(): View {
-  return typeof location !== 'undefined' && location.pathname.startsWith('/shop')
-    ? 'shop'
-    : 'inbox';
+  if (typeof location === 'undefined') return 'inbox';
+  if (location.pathname.startsWith('/shop')) return 'shop';
+  if (location.pathname.startsWith('/learning')) return 'learning';
+  return 'inbox';
 }
 
+export const pathOf = (view: View) => PATHS[view];
+
 export function navigate(view: View) {
-  const path = view === 'shop' ? '/shop' : '/';
+  const path = PATHS[view];
   if (location.pathname !== path) history.pushState(null, '', path);
   useApp.getState().set({ view });
 }

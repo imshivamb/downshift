@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { CheckReport, Route, ServedBy } from '@imshivamb/downshift';
+import type { BucketStats, CheckReport, Grade, Route, ServedBy } from '@imshivamb/downshift';
 import type { ShopProfile } from './shop';
 
 /**
@@ -34,6 +34,52 @@ export interface ReplyRecord {
   offline: boolean;
   cloudFallback: string | null;
   at: number;
+  /** The Downshift run that wrote it (matches spot-check events). */
+  runId?: number;
+  /** Routing bucket (`reply:intent:complexity`); null when a rule settled the route. */
+  bucket?: string | null;
+  /** How the route was decided, when the router scored it. */
+  decision?: {
+    score: number;
+    threshold: number;
+    learnedAdjustment: number;
+    /** The stats it learned from: the bucket or its question type. */
+    statsBucket: string;
+  } | null;
+  /** The cloud's grade of this on-device reply, when it was spot-checked. */
+  spotCheck?: ReplySpotCheck | null;
+}
+
+export interface ReplySpotCheck {
+  state: 'queued' | 'done' | 'failed';
+  /** Asked for by the seller, rather than sampled. */
+  manual: boolean;
+  score: number | null;
+  passed: boolean | null;
+  issue: string | null;
+  at: number;
+}
+
+/** One cloud grade of an on-device reply: the learning log. */
+export interface SpotCheckRecord {
+  id?: number;
+  messageId: string | null;
+  customer: string | null;
+  intent: string;
+  bucket: string;
+  grade: Grade;
+  passed: boolean;
+  manual: boolean;
+  /** The bucket's threshold before and after this grade. */
+  threshold: { before: number; after: number } | null;
+  /** The question type's stats after this grade. */
+  typeStats: BucketStats | null;
+  at: number;
+}
+
+/** Learned pass rates, keyed by bucket (`reply:size:2`) and question type (`reply:size`). */
+export interface BucketRecord extends BucketStats {
+  key: string;
 }
 
 export interface StoredMessage {
@@ -95,6 +141,8 @@ export const db = new Dexie('downshift') as Dexie & {
   edits: EntityTable<EditRecord, 'id'>;
   shop: EntityTable<ShopRecord, 'id'>;
   meta: EntityTable<MetaRecord, 'key'>;
+  buckets: EntityTable<BucketRecord, 'key'>;
+  spotchecks: EntityTable<SpotCheckRecord, 'id'>;
 };
 
 db.version(1).stores({
@@ -102,6 +150,11 @@ db.version(1).stores({
   edits: '++id, messageId, at',
   shop: 'id',
   meta: 'key',
+});
+
+db.version(2).stores({
+  buckets: 'key',
+  spotchecks: '++id, at, messageId',
 });
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

@@ -148,8 +148,9 @@ function cloudReason(reason: string, language?: Language): { short: string; expl
       return { short: 'upset customer', explain: 'The customer sounds upset; the cloud replied.' };
     case 'bucket:threshold':
       return {
-        short: 'needs extra care',
-        explain: 'Messages like this one have needed the cloud before.',
+        short: 'learned from spot-checks',
+        explain:
+          'Cloud spot-checks found Gemini Nano often gets messages like this wrong, so the cloud wrote it.',
       };
     case 'triage:invalid':
       return {
@@ -178,6 +179,12 @@ const SIZE_QUESTION =
 
 export const isSizeQuestion = (text: string) => SIZE_QUESTION.test(text);
 
+/** Washing, ironing, colour fastness, fabric care. */
+const CARE_QUESTION =
+  /\b(wash\w*|machine wash\w*|hand wash\w*|fade\w*|bleed\w*|iron\w*|dry ?clean\w*|shrink\w*|care)\b|धो|धुल/i;
+
+export const isCareQuestion = (text: string) => CARE_QUESTION.test(text);
+
 /** First match wins, so the more specific intents come first. */
 const INTENT_PATTERNS: [string, RegExp][] = [
   [
@@ -203,8 +210,7 @@ const INTENT_PATTERNS: [string, RegExp][] = [
     'ship',
     /\b(deliver\w*|ship\w*|dispatch\w*|courier|cod|cash on delivery|reach|kab tak|aayega|pin ?code)\b|डिलीवरी|पार्सल/i,
   ],
-  // Care and fabric questions have no intent of their own.
-  ['other', /\b(wash\w*|fade\w*|bleed\w*|iron\w*|dry ?clean\w*|fabric)\b/i],
+  ['care', CARE_QUESTION],
   ['price', /\b(price|cost|how much|kitne|kitna|rate|discount|offer)\b|कीमत|दाम/i],
   [
     'stock',
@@ -217,8 +223,8 @@ export function guessIntent(text: string): string {
   return INTENT_PATTERNS.find(([, re]) => re.test(text))?.[0] ?? 'other';
 }
 
-/** Intents a size question is often mislabelled as by the on-device classifier. */
-const SIZE_LOOKALIKES = new Set(['stock', 'price', 'other']);
+/** Intents a size or care question is often mislabelled as by the on-device classifier. */
+const LOOKALIKES = new Set(['stock', 'price', 'other']);
 
 /**
  * The tag shown for a message: the model's intent, corrected where the text is
@@ -227,7 +233,8 @@ const SIZE_LOOKALIKES = new Set(['stock', 'price', 'other']);
  */
 export function resolveIntent(modelIntent: string | null, text: string): string {
   if (!modelIntent || modelIntent === 'other') return guessIntent(text);
-  if (SIZE_LOOKALIKES.has(modelIntent) && isSizeQuestion(text)) return 'size';
+  if (LOOKALIKES.has(modelIntent) && isSizeQuestion(text)) return 'size';
+  if (LOOKALIKES.has(modelIntent) && isCareQuestion(text)) return 'care';
   return modelIntent;
 }
 
@@ -240,8 +247,24 @@ export const INTENT_LABELS: Record<string, string> = {
   return: 'Return',
   complaint: 'Complaint',
   custom: 'Custom order',
+  care: 'Care',
   spam: 'Spam',
   other: 'Other',
+};
+
+/** A question type as a seller would name it: "Size questions", "Returns". */
+export const TYPE_NAMES: Record<string, string> = {
+  stock: 'Stock questions',
+  size: 'Size questions',
+  price: 'Price questions',
+  ship: 'Delivery questions',
+  order: 'Order updates',
+  return: 'Returns and exchanges',
+  complaint: 'Complaints',
+  custom: 'Custom orders',
+  care: 'Care questions',
+  spam: 'Spam',
+  other: 'Other messages',
 };
 
 const URGENT =

@@ -8,8 +8,10 @@ import { getFirebase } from '@/lib/firebase';
 import { startInbox } from '@/lib/inbox';
 import { initModel } from '@/lib/model';
 import { freshenDemoClock } from '@/lib/stream';
+import { startTuning } from '@/lib/tuning';
+import { Learning } from './learning/Learning';
 import { isOnboarded, loadShop, useShop } from '@/lib/shop-store';
-import { navigate, useApp, type View } from '@/lib/store';
+import { navigate, pathOf, useApp, type View } from '@/lib/store';
 import { Inbox } from './inbox/Inbox';
 import { Wordmark } from './Logo';
 import { Onboarding } from './Onboarding';
@@ -41,6 +43,7 @@ export function ProductApp() {
         void initModel(runtime);
         await freshenDemoClock();
         await startInbox(runtime);
+        void startTuning(runtime);
         setBoot({ state: 'ready', runtime, onboarded: await isOnboarded() });
       } catch (e) {
         setBoot({
@@ -80,11 +83,12 @@ export function ProductApp() {
 
 function Screen() {
   const view = useApp((s) => s.view);
-  return view === 'shop' ? <ShopSetup /> : <Inbox />;
+  return view === 'shop' ? <ShopSetup /> : view === 'learning' ? <Learning /> : <Inbox />;
 }
 
 const NAV: { value: View; label: string }[] = [
   { value: 'inbox', label: 'Inbox' },
+  { value: 'learning', label: 'Learning' },
   { value: 'shop', label: 'Shop' },
 ];
 
@@ -102,7 +106,7 @@ function TopBar() {
         {NAV.map((n) => (
           <a
             key={n.value}
-            href={n.value === 'shop' ? '/shop' : '/'}
+            href={pathOf(n.value)}
             onClick={(e) => {
               e.preventDefault();
               navigate(n.value);

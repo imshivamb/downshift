@@ -1,7 +1,15 @@
 import { MemoryStatsStore } from './stats';
 import { staticConfig } from './config';
 import { costAvoidedUsd } from './cost';
-import { bucketKey, decide, decisionReason, DEFAULT_WEIGHTS, type DecideWeights } from './decide';
+import {
+  baseThreshold,
+  bucketKey,
+  decide,
+  decisionReason,
+  DEFAULT_WEIGHTS,
+  learnedAdjustment,
+  type DecideWeights,
+} from './decide';
 import { Emitter, type DownshiftEvents, type Listener } from './emitter';
 import {
   capDraft,
@@ -16,6 +24,14 @@ import { parseJsonLoose } from './schema';
 import { runChecks, schemaValid } from './checks';
 import { estimateTokens } from './tokens';
 import {
+  buildGradeRequest,
+  gradePassed,
+  intentBucket,
+  learningStats,
+  parseGrade,
+  recordGrade,
+} from './spotcheck';
+import {
   buildMergedRequest,
   buildTriageRequest,
   DEFAULT_INTENTS,
@@ -28,6 +44,8 @@ import type {
   BucketStats,
   CheckReport,
   ConfigSource,
+  DownshiftConfig,
+  SpotCheckOutcome,
   Decision,
   LanguageDetector,
   ModelAdapter,
@@ -70,6 +88,22 @@ export interface CreateDownshiftOptions<T extends Record<string, TaskDefinition>
   isOnline?: () => boolean;
   /** Clock in ms. Default performance.now. */
   now?: () => number;
+  /** Random source for spot-check sampling. Default Math.random. */
+  random?: () => number;
+}
+
+/** An on-device answer to grade with the cloud (`ds.spotCheck`). */
+export interface SpotCheckRequest {
+  task: string;
+  input: string;
+  /** The full context the request had (the grader sees what the cloud would). */
+  context?: unknown;
+  /** The answer to grade. */
+  text: string;
+  /** The answer's bucket (RunResult.bucket). null grades without learning. */
+  bucket: string | null;
+  /** The run id, echoed on the `spotcheck` event. */
+  id?: number;
 }
 
 export interface RunRequest {
@@ -119,6 +153,12 @@ export interface Downshift<T extends Record<string, TaskDefinition>> {
   deviceBusy(): boolean;
   /** Bucket stats, for the dashboard. */
   stats(): Promise<Record<string, BucketStats>>;
+  /**
+   * Grades an on-device answer with the cloud now and learns from it, as a sampled
+   * spot-check would. Never for device-only tasks. Resolves (never rejects) with the
+   * outcome, which is also emitted as a `spotcheck` event.
+   */
+  spotCheck(req: SpotCheckRequest): Promise<SpotCheckOutcome>;
 }
 
 /** Stand-in response for a skipped run: nothing was answered. */
@@ -193,6 +233,7 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
   const defaultMode = options.mode ?? 'merged';
   const isOnline = options.isOnline ?? (() => true);
   const now = options.now ?? (() => performance.now());
+  const random = options.random ?? Math.random;
   const events = new Emitter<DownshiftEvents>();
   const queue = new DeviceQueue();
   let nextId = 1;
@@ -318,6 +359,85 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       invalidateDevice();
       return { ok: false, ms: now() - start, reason: errorMessage(e) };
     }
+  }
+
+  // --- Learning: bucket stats with back-off to the question type. ---
+
+  const statsFor = async (bucket: string, config: DownshiftConfig) =>
+    learningStats(
+      { key: bucket, stats: await statsStore.get(bucket) },
+      { key: intentBucket(bucket), stats: await statsStore.get(intentBucket(bucket)) },
+      config.learningMinSamples,
+    );
+
+  /** The threshold a bucket's decisions currently use (base plus what it learned). */
+  const effectiveThreshold = async (bucket: string, config: DownshiftConfig) => {
+    const { stats } = await statsFor(bucket, config);
+    const adj = learnedAdjustment(stats, config.targetPassRate, {
+      ...weights,
+      minSamples: config.learningMinSamples,
+    });
+    return Math.min(1, Math.max(0, baseThreshold(bucket, config).value + adj));
+  };
+
+  async function spotCheck(req: SpotCheckRequest, manual = true): Promise<SpotCheckOutcome> {
+    const start = now();
+    const def = options.tasks[req.task as keyof T & string];
+    const out: SpotCheckOutcome = {
+      id: req.id ?? null,
+      task: def?.name ?? req.task,
+      bucket: req.bucket,
+      grade: null,
+      passed: null,
+      error: null,
+      manual,
+      typeStats: null,
+      threshold: null,
+      latencyMs: 0,
+    };
+    const done = () => {
+      out.latencyMs = now() - start;
+      events.emit('spotcheck', out);
+      return out;
+    };
+    if (!def) {
+      out.error = `Unknown task "${req.task}"`;
+      return done();
+    }
+    if ((def.privacy ?? 'normal') !== 'normal') {
+      out.error = 'Private tasks are never sent to the cloud for grading';
+      return done();
+    }
+    try {
+      const res = await cloudCall(
+        { queueMs: 0, notes: [] },
+        buildGradeRequest({
+          instructions: def.system,
+          input: req.input,
+          facts: formatContext(req.context) ?? '',
+          answer: req.text,
+        }),
+      );
+      out.grade = parseGrade(res.text);
+      if (!out.grade) throw new Error('the grader returned an invalid grade');
+    } catch (e) {
+      out.error = errorMessage(e);
+      return done();
+    }
+    out.passed = gradePassed(out.grade);
+    if (req.bucket) {
+      const config = configSource.get();
+      const before = await effectiveThreshold(req.bucket, config);
+      const at = Date.now();
+      const type = intentBucket(req.bucket);
+      const keys = type === req.bucket ? [type] : [req.bucket, type];
+      for (const key of keys) {
+        await statsStore.put(key, recordGrade(await statsStore.get(key), out.passed, at));
+      }
+      out.typeStats = (await statsStore.get(type)) ?? null;
+      out.threshold = { before, after: await effectiveThreshold(req.bucket, config) };
+    }
+    return done();
   }
 
   async function run(taskName: keyof T & string, req: RunRequest): Promise<RunResult> {
@@ -556,7 +676,8 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
         return;
       }
       bucket = bucketKey(task, signals);
-      decision = decide(task, signals, await statsStore.get(bucket), config, weights);
+      const learned = await statsFor(bucket, config);
+      decision = decide(task, signals, learned.stats, config, weights, learned.key);
       side = decision.side;
       reason = decisionReason(decision, signals);
       events.emit('route', { id, task, side, reason });
@@ -749,8 +870,26 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
       draft: answer.route === 'device' || answer.route === 'device->cloud' ? null : draft.text,
       cloudFallback: answer.cloudFallback ?? null,
       notes: ctx.notes,
+      spotCheck: null,
     };
+    // Sample on-device answers for a cloud grade. Never private tasks, never offline.
+    const sampled =
+      online &&
+      privacy === 'normal' &&
+      !skipped &&
+      bucket !== null &&
+      answer.route === 'device' &&
+      answer.res.servedBy === 'ON_DEVICE' &&
+      config.spotCheckRate > 0 &&
+      random() < config.spotCheckRate;
+    if (sampled) result.spotCheck = 'queued';
     events.emit('result', result);
+    if (sampled) {
+      void spotCheck(
+        { task: taskName, input: req.input, context: req.context, text: answer.text, bucket, id },
+        false,
+      );
+    }
     return result;
   }
 
@@ -766,5 +905,6 @@ export function createDownshift<T extends Record<string, TaskDefinition>>(
     deviceStatus: () => deviceKnown,
     deviceBusy: () => queue.busy,
     stats: () => statsStore.all(),
+    spotCheck: (req) => spotCheck(req, true),
   };
 }

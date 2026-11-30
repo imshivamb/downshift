@@ -1,9 +1,31 @@
 rules_version = '2';
 
-// Milestone 1: deny everything. Anonymous stats rules land in milestone 5.
-// Customer message text is never written to Firestore.
+// Customer message text is never written to Firestore. The only writes allowed are
+// anonymous spot-check counters: +1 to `n`, +0 or +1 to `passes`, per routing bucket.
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /apps/{appId}/buckets/{bucket} {
+      function validIds() {
+        return appId.matches('^[a-z0-9-]{1,40}$') && bucket.matches('^[a-z0-9_-]{1,80}$');
+      }
+
+      allow read: if request.auth != null;
+
+      allow create: if request.auth != null && validIds()
+        && request.resource.data.keys().hasOnly(['n', 'passes', 'updatedAt'])
+        && request.resource.data.n == 1
+        && request.resource.data.passes in [0, 1]
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if request.auth != null && validIds()
+        && request.resource.data.keys().hasOnly(['n', 'passes', 'updatedAt'])
+        && request.resource.data.n == resource.data.n + 1
+        && request.resource.data.passes in [resource.data.passes, resource.data.passes + 1]
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

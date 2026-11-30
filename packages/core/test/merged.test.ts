@@ -39,7 +39,13 @@ function setup(
   extra: Partial<CreateDownshiftOptions<typeof tasks>> = {},
 ) {
   const f = fakeAdapter(fake);
-  const ds = createDownshift({ adapter: f.adapter, tasks, config: staticConfig(config), ...extra });
+  const ds = createDownshift({
+    random: () => 1,
+    adapter: f.adapter,
+    tasks,
+    config: staticConfig(config),
+    ...extra,
+  });
   const drafts: DownshiftEvents['draft'][] = [];
   ds.on('draft', (d) => drafts.push(d));
   return { ds, f, drafts };
@@ -386,6 +392,7 @@ describe('device context, labels and token accounting', () => {
   it('uses deviceSystem for device calls and the full system prompt for cloud', async () => {
     const f = fakeAdapter({ merged: mergedJson({ complexity: 5 }) });
     const ds = createDownshift({
+      random: () => 1,
       adapter: f.adapter,
       tasks: { t: { system: 'FULL RULES', deviceSystem: 'SHORT RULES' } },
     });
@@ -450,6 +457,7 @@ describe('skipIntents', () => {
   function skipSetup(fake: FakeOptions, mode?: 'two-call') {
     const f = fakeAdapter(fake);
     const ds = createDownshift({
+      random: () => 1,
       adapter: f.adapter,
       tasks: skipTasks,
       config: staticConfig({}),

@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { cn } from 'cn';
 import type { StoredMessage } from '@/lib/db';
 import { formatSeconds } from '@/lib/labels';
-import { useApp } from '@/lib/store';
+import { navigate, useApp } from '@/lib/store';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 /**
@@ -20,8 +20,18 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
     (r) => r.route === 'cloud' || r.route === 'device->cloud',
   ).length;
   const n = replies.length;
-  const avgMs = n ? replies.reduce((a, r) => a + r.latencyMs, 0) / n : null;
-  const avgFirstMs = n ? replies.reduce((a, r) => a + r.firstTextMs, 0) / n : null;
+  const avg = (f: (r: (typeof replies)[number]) => number) =>
+    n ? replies.reduce((a, r) => a + f(r), 0) / n : null;
+  // latencyMs includes time spent waiting for Nano, which runs one call at a time.
+  const avgTotalMs = avg((r) => r.latencyMs);
+  const avgWaitMs = avg((r) => r.deviceQueueMs);
+  const avgMs = avg((r) => Math.max(0, r.latencyMs - r.deviceQueueMs));
+  const avgFirstMs = avg((r) => Math.max(0, r.firstTextMs - r.deviceQueueMs));
+  const cascades = replies.some((r) => r.route === 'device->cloud');
+  const graded = replies.filter((r) => r.spotCheck?.state === 'done');
+  const gradedPass = graded.filter((r) => r.spotCheck?.passed).length;
+  const gradePct = graded.length ? Math.round((gradedPass / graded.length) * 100) : null;
+  const target = useApp((s) => s.tuning?.config.targetPassRate ?? 0.9);
   const pct = handled ? Math.round((onDevice / handled) * 100) : null;
 
   const ordered = [...messages].sort((a, b) => a.seq - b.seq);
@@ -31,7 +41,7 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
       aria-label="Today's savings"
       className="flex flex-col gap-3 border-b bg-background px-4 py-3 md:flex-row md:items-center md:gap-6 md:px-5"
     >
-      <dl className="grid shrink-0 grid-cols-4 gap-x-5 gap-y-1 sm:gap-x-7">
+      <dl className="grid shrink-0 grid-cols-3 gap-x-5 gap-y-2 sm:grid-cols-5 sm:gap-x-7">
         <Metric label="Handled" value={handled ? String(handled) : '0'} />
         <Metric
           label="On this laptop"
@@ -49,13 +59,43 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
               tabIndex={0}
               className="rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
-              <Metric label="Avg reply" value={avgMs === null ? '–' : formatSeconds(avgMs)} />
+              <Metric
+                label="Avg reply"
+                value={avgMs === null ? '–' : formatSeconds(avgMs)}
+                note={
+                  avgTotalMs !== null && avgWaitMs !== null && avgWaitMs >= 100
+                    ? `${formatSeconds(avgTotalMs)} incl. ${formatSeconds(avgWaitMs)} waiting`
+                    : undefined
+                }
+              />
             </div>
           </TooltipTrigger>
-          <TooltipContent>
-            {avgFirstMs === null
-              ? 'Time from arrival in the queue to a finished reply'
-              : `First words appear after ${formatSeconds(avgFirstMs)} on average`}
+          <TooltipContent className="max-w-64">
+            {avgMs === null
+              ? 'Time to write a reply, not counting time waiting for Gemini Nano'
+              : `Writing time per reply. Gemini Nano drafts one message at a time, so at speed messages also wait their turn${
+                  avgFirstMs !== null ? `. First words after ${formatSeconds(avgFirstMs)}` : ''
+                }.`}
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => navigate('learning')}
+              className="rounded text-left outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <Metric
+                label="Spot-checks"
+                value={gradePct === null ? '–' : `${gradePct}%`}
+                tone={gradePct === null ? undefined : gradePct >= target * 100 ? 'device' : 'cloud'}
+                note={graded.length ? `passed, of ${graded.length} graded` : undefined}
+              />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-64">
+            The cloud grades a sample of on-device replies, and Downshift learns from the grades.
+            Open Learning to see which questions Nano handles well.
           </TooltipContent>
         </Tooltip>
       </dl>
@@ -66,6 +106,7 @@ export function SavingsStrip({ messages }: { messages: StoredMessage[] }) {
           <span className="flex items-center gap-3">
             <Key className="bg-device" label="On this laptop" />
             <Key className="bg-cloud" label="Cloud" />
+            {cascades && <Key className="bg-cloud" split label="Double-checked by cloud" />}
             {screened > 0 && <Key className="bg-device/30" label="Spam, no reply" />}
           </span>
         </div>
@@ -106,10 +147,12 @@ function Metric({
   label,
   value,
   tone,
+  note,
 }: {
   label: string;
   value: string;
   tone?: 'device' | 'cloud';
+  note?: string | undefined;
 }) {
   return (
     <div className="min-w-0">
@@ -123,14 +166,17 @@ function Metric({
       >
         {value}
       </dd>
+      {note && <dd className="tabular truncate text-[0.68rem] text-muted-foreground">{note}</dd>}
     </div>
   );
 }
 
-function Key({ className, label }: { className: string; label: string }) {
+function Key({ className, label, split }: { className: string; label: string; split?: boolean }) {
   return (
     <span className="flex items-center gap-1.5">
-      <span className={cn('size-2 rounded-[2px]', className)} />
+      <span className={cn('relative size-2 overflow-hidden rounded-[2px]', className)}>
+        {split && <span className="absolute inset-x-0 bottom-0 h-1/3 bg-device" />}
+      </span>
       {label}
     </span>
   );

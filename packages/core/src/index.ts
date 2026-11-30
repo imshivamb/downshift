@@ -4,6 +4,7 @@ export type {
   Downshift,
   DownshiftErrorCode,
   RunRequest,
+  SpotCheckRequest,
   WarmUpResult,
 } from './downshift';
 
@@ -49,6 +50,15 @@ export { validateSchema, parseJsonLoose } from './schema';
 export { costAvoidedUsd, cloudCostUsd, pricesKnown } from './cost';
 export { DEFAULT_CONFIG, resolveConfig, staticConfig } from './config';
 export { MemoryStatsStore } from './stats';
+export {
+  buildGradeRequest,
+  parseGrade,
+  gradePassed,
+  intentBucket,
+  recordGrade,
+  learningStats,
+  GRADE_SCHEMA,
+} from './spotcheck';
 export { Emitter } from './emitter';
 export { estimateTokens } from './tokens';
 export {

@@ -35,6 +35,7 @@ function setup(
   const f = fakeAdapter(fake);
   // This suite covers the two-call path; merged mode has its own suite.
   const ds = createDownshift({
+    random: () => 1,
     adapter: f.adapter,
     tasks,
     config: staticConfig(config),
@@ -108,7 +109,7 @@ describe('createDownshift: happy paths', () => {
 
   it('works with only an adapter and tasks (default config, stats, clock, online)', async () => {
     const f = fakeAdapter();
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     const r = await ds.run('reply', easy);
     expect(r).toMatchObject({ route: 'device', costAvoidedUsd: null });
     expect(r.latencyMs).toBeGreaterThanOrEqual(0);

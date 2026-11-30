@@ -6,6 +6,10 @@ import {
   Ban,
   Check,
   ChevronDown,
+  CircleCheck,
+  CircleAlert,
+  GraduationCap,
+  Loader2,
   Copy,
   Flag,
   Laptop,
@@ -19,8 +23,8 @@ import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { StoredMessage } from '@/lib/db';
-import { archive, markSent, regenerate, replyAnyway, saveEdit } from '@/lib/inbox';
-import { CHANNEL_NAMES, INTENT_LABELS, LANGUAGE_LABELS, timeAgo } from '@/lib/labels';
+import { archive, gradeReply, markSent, regenerate, replyAnyway, saveEdit } from '@/lib/inbox';
+import { CHANNEL_NAMES, INTENT_LABELS, LANGUAGE_LABELS, timeAgo, TYPE_NAMES } from '@/lib/labels';
 import { useApp, type LiveDraft } from '@/lib/store';
 import { useNow } from '@/lib/use-now';
 import { ChannelIcon } from './ChannelIcon';
@@ -230,6 +234,8 @@ function ReplyPanel({
         </div>
       )}
 
+      {reply && !working && !msg.error && <SpotCheckLine msg={msg} />}
+
       {reply?.draft && !working && (
         <div className="mt-6 border-t pt-3">
           <button
@@ -259,6 +265,80 @@ function ReplyPanel({
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The cloud's grade of an on-device reply: being graded, the verdict, or an offer to
+ * grade it now. Grades teach Downshift which question types Nano handles well.
+ */
+function SpotCheckLine({ msg }: { msg: StoredMessage }) {
+  const online = useApp((s) => s.online);
+  const reply = msg.reply!;
+  const check = reply.spotCheck;
+  const onDevice = reply.servedBy === 'ON_DEVICE' && reply.route === 'device';
+  if (!onDevice) return null;
+  const intent = reply.bucket?.split(':')[1];
+  const type = intent ? (TYPE_NAMES[intent] ?? intent).toLowerCase() : null;
+
+  if (check?.state === 'queued') {
+    return (
+      <p className="mt-4 flex items-center gap-2 text-[0.8rem] text-cloud">
+        <Loader2 className="size-3.5 animate-spin" />
+        <span className="ds-shimmer rounded px-0.5">
+          {check.manual
+            ? 'The cloud is grading this reply…'
+            : 'Spot-check: the cloud is grading this reply…'}
+        </span>
+      </p>
+    );
+  }
+  if (check?.state === 'done') {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: EASE }}
+        className={cn(
+          'mt-4 flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-[0.82rem]',
+          check.passed ? 'bg-device-soft' : 'bg-cloud-soft',
+        )}
+      >
+        {check.passed ? (
+          <CircleCheck className="mt-0.5 size-4 shrink-0 text-device" />
+        ) : (
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-cloud" />
+        )}
+        <p className="text-ink/80">
+          <span className={cn('font-semibold', check.passed ? 'text-device' : 'text-cloud')}>
+            Cloud grade {check.score}/5.
+          </span>{' '}
+          {check.issue ?? (check.passed ? 'Correct and complete.' : '')}{' '}
+          {reply.bucket && (
+            <span className="text-ink/60">
+              {check.passed
+                ? `Counts toward keeping ${type} on this laptop.`
+                : `Downshift will send more ${type} to the cloud if this keeps happening.`}
+            </span>
+          )}
+        </p>
+      </motion.div>
+    );
+  }
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2 text-[0.78rem] text-muted-foreground">
+      {check?.state === 'failed' && <span>The grade didn’t come back ({check.issue}).</span>}
+      {online && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2 text-muted-foreground"
+          onClick={() => void gradeReply(msg.id)}
+        >
+          <GraduationCap /> Ask cloud to grade
+        </Button>
+      )}
+    </div>
   );
 }
 

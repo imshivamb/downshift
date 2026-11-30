@@ -1,10 +1,22 @@
-import { applyRules, estimateTokens, type RunResult } from '@imshivamb/downshift';
+import {
+  applyRules,
+  estimateTokens,
+  type RunResult,
+  type SpotCheckOutcome,
+} from '@imshivamb/downshift';
 import { toast } from 'sonner';
-import { db, type StoredMessage } from './db';
+import { db, type ReplySpotCheck, type StoredMessage } from './db';
 import { DEMO_MESSAGES, type DemoMessage } from './demo-messages';
 import type { Runtime } from './downshift';
 import { chromeLanguageDetector } from './language';
-import { guessIntent, languageOf, priorityOf, resolveIntent, routeLabel } from './labels';
+import {
+  guessIntent,
+  INTENT_LABELS,
+  languageOf,
+  priorityOf,
+  resolveIntent,
+  routeLabel,
+} from './labels';
 import { shopFacts } from './shop';
 import { clearLive, setLive, useApp } from './store';
 
@@ -22,6 +34,10 @@ let pumping = false;
 const runs = new Map<number, string>();
 /** Message id -> "check whether the device is free yet". */
 const releasers = new Map<string, () => void>();
+/** Run id -> message id, for sampled spot-checks still being graded. */
+const pendingGrades = new Map<number, string>();
+/** Message id -> its result being saved (a grade must not land before its reply). */
+const saves = new Map<string, Promise<unknown>>();
 
 const syncQueue = () => useApp.getState().set({ queue: [...queue] });
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -46,6 +62,14 @@ export async function startInbox(runtime: Runtime) {
     if (!msg) return;
     setLive(msg, { phase: 'cascade', side: 'cloud', deviceText });
     releasers.get(msg)?.();
+  });
+
+  ds.on('spotcheck', (o) => {
+    if (o.manual || o.id === null) return; // gradeReply handles its own
+    const msgId = pendingGrades.get(o.id);
+    if (!msgId) return;
+    pendingGrades.delete(o.id);
+    void Promise.resolve(saves.get(msgId)).then(() => applyGrade(msgId, o));
   });
 
   window.addEventListener('online', () => {
@@ -111,7 +135,11 @@ async function processOne(id: string): Promise<void> {
         runs.set(rid, id);
       },
     })
-    .then((result) => saveResult(msg, result, offline))
+    .then((result) => {
+      const saving = saveResult(msg, result, offline);
+      saves.set(id, saving);
+      return saving.finally(() => saves.delete(id));
+    })
     .catch((e: unknown) =>
       db.messages.update(id, { status: 'ready', error: errorMessage(e) }).then(() => undefined),
     )
@@ -166,8 +194,110 @@ async function saveResult(msg: StoredMessage, r: RunResult, offline: boolean) {
       offline: wasOffline,
       cloudFallback: r.cloudFallback?.error ?? null,
       at: Date.now(),
+      runId: r.id,
+      bucket: r.bucket,
+      decision: r.decision
+        ? {
+            score: r.decision.score,
+            threshold: r.decision.threshold,
+            learnedAdjustment: r.decision.learnedAdjustment,
+            statsBucket: r.decision.statsBucket,
+          }
+        : null,
+      spotCheck: r.spotCheck === 'queued' ? queuedCheck(false) : null,
     },
   });
+  if (r.spotCheck === 'queued') pendingGrades.set(r.id, msg.id);
+}
+
+// --- Spot-checks: the cloud grades on-device replies, and Downshift learns. ---
+
+const queuedCheck = (manual: boolean): ReplySpotCheck => ({
+  state: 'queued',
+  manual,
+  score: null,
+  passed: null,
+  issue: null,
+  at: Date.now(),
+});
+
+const setSpotCheck = (id: string, check: ReplySpotCheck) =>
+  db.messages.update(id, (m) => {
+    if (m.reply) m.reply.spotCheck = check;
+  });
+
+/** Asks the cloud to grade an on-device reply now. It counts toward learning. */
+export async function gradeReply(id: string) {
+  const msg = await db.messages.get(id);
+  if (!msg?.reply || !rt) return;
+  await setSpotCheck(id, queuedCheck(true));
+  const o = await rt.ds.spotCheck({
+    task: 'reply',
+    input: msg.text,
+    context: shopFacts(),
+    text: msg.reply.text,
+    bucket: msg.reply.bucket ?? null,
+    ...(msg.reply.runId !== undefined ? { id: msg.reply.runId } : {}),
+  });
+  await applyGrade(id, o);
+}
+
+async function applyGrade(msgId: string, o: SpotCheckOutcome) {
+  const msg = await db.messages.get(msgId);
+  // A regenerated reply is a different answer: drop a late grade of the old one.
+  if (!msg?.reply || (o.id !== null && msg.reply.runId !== undefined && msg.reply.runId !== o.id)) {
+    return;
+  }
+  const check: ReplySpotCheck = o.grade
+    ? {
+        state: 'done',
+        manual: o.manual,
+        score: o.grade.score,
+        passed: o.passed,
+        issue: o.grade.issue || null,
+        at: Date.now(),
+      }
+    : {
+        state: 'failed',
+        manual: o.manual,
+        score: null,
+        passed: null,
+        issue: o.error,
+        at: Date.now(),
+      };
+  await setSpotCheck(msgId, check);
+  if (!o.grade || o.passed === null || !o.bucket) return;
+  await db.spotchecks.add({
+    messageId: msgId,
+    customer: msg.customer,
+    intent: o.bucket.split(':')[1] ?? 'other',
+    bucket: o.bucket,
+    grade: o.grade,
+    passed: o.passed,
+    manual: o.manual,
+    threshold: o.threshold,
+    typeStats: o.typeStats,
+    at: Date.now(),
+  });
+  announceLearning(o);
+}
+
+/** Says so when a grade changed where a question type goes. */
+function announceLearning(o: SpotCheckOutcome) {
+  const t = o.threshold;
+  const s = o.typeStats;
+  if (!t || !s || !o.bucket || Math.abs(t.after - t.before) < 0.005) return;
+  const intent = o.bucket.split(':')[1] ?? 'other';
+  const name = `${INTENT_LABELS[intent] ?? intent} questions`;
+  if (t.after > t.before) {
+    toast(
+      `${name}: Gemini Nano got ${s.n - s.passes} of ${s.n} spot-checks wrong, so more of these will go to the cloud.`,
+    );
+  } else {
+    toast(
+      `${name}: ${Math.round((s.passes / s.n) * 100)}% of spot-checks passed, so more of these stay on this laptop.`,
+    );
+  }
 }
 
 /**

@@ -41,7 +41,14 @@ export interface ModelRequest {
   label?: CallLabel;
 }
 
-export type CallLabel = 'triage' | 'merged' | 'answer' | 'draft' | 'cascade' | 'warmup';
+export type CallLabel =
+  | 'triage'
+  | 'merged'
+  | 'answer'
+  | 'draft'
+  | 'cascade'
+  | 'warmup'
+  | 'grade';
 
 export interface ModelResponse {
   text: string;
@@ -89,10 +96,15 @@ export interface DownshiftConfig {
    * The most specific key wins.
    */
   thresholdOverrides: Record<string, number>;
-  /** Share of device answers graded in the background (milestone 5). */
+  /** Share of on-device answers the cloud grades in the background (0..1). */
   spotCheckRate: number;
   /** Bucket quality target used by learning. */
   targetPassRate: number;
+  /**
+   * Grades a bucket needs before its own pass rate moves its threshold. Until then it
+   * learns from its question type (`task:intent`).
+   */
+  learningMinSamples: number;
   /** Inputs estimated above this many tokens go to the cloud. */
   maxDeviceInputTokens: number;
   /** USD per 1K tokens for the cloud model. 0 means unknown. */
@@ -241,6 +253,42 @@ export interface Decision {
   };
   thresholdSource: 'default' | 'override';
   learnedAdjustment: number;
+  /** The stats the decision learned from: `bucket`, or its `task:intent` parent. */
+  statsBucket: string;
+}
+
+// ---------------------------------------------------------------------------
+// Spot-checks
+// ---------------------------------------------------------------------------
+
+/** The cloud grader's verdict on one on-device answer. */
+export interface Grade {
+  /** 1..5; 4+ is sendable. */
+  score: number;
+  correct: boolean;
+  complete: boolean;
+  onPolicy: boolean;
+  tone: boolean;
+  /** The main problem in a short sentence, or empty. */
+  issue: string;
+}
+
+export interface SpotCheckOutcome {
+  /** The run that produced the answer, when known. */
+  id: number | null;
+  task: string;
+  bucket: string | null;
+  grade: Grade | null;
+  /** null when grading failed. */
+  passed: boolean | null;
+  error: string | null;
+  /** Requested by the app (`ds.spotCheck`) rather than sampled. */
+  manual: boolean;
+  /** Stats of the question type (`task:intent`) after this grade. */
+  typeStats: BucketStats | null;
+  /** The bucket's effective threshold before and after this grade. */
+  threshold: { before: number; after: number } | null;
+  latencyMs: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -274,6 +322,8 @@ export interface RunResult {
   reason: string;
   /** The intent when the task's `skipIntents` stopped the run (text is empty), else null. */
   skipped: string | null;
+  /** 'queued' when this answer was sampled for a cloud spot-check (a `spotcheck` event follows). */
+  spotCheck: 'queued' | null;
   /** Where the final answer actually ran. */
   servedBy: ServedBy;
   /** End-to-end wall time, including triage and any cascade. */

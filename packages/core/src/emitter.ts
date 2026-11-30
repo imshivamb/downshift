@@ -1,4 +1,4 @@
-import type { RunResult, Side } from './types';
+import type { RunResult, Side, SpotCheckOutcome } from './types';
 
 /** Every event carries the request `id`, which also appears on the RunResult. */
 export interface DownshiftEvents {
@@ -6,8 +6,10 @@ export interface DownshiftEvents {
   route: { id: number; task: string; side: Side; reason: string };
   /** A device answer failed verification (or errored) and is being rerun on the cloud. */
   cascade: { id: number; task: string; failed: string; deviceText: string | null };
-  /** A request finished. Spot-check learning (milestone 5) subscribes here. */
+  /** A request finished. */
   result: RunResult;
+  /** The cloud graded an on-device answer, and the bucket's stats were updated. */
+  spotcheck: SpotCheckOutcome;
   /**
    * On-device draft text for a cloud-routed request, emitted repeatedly as it streams
    * (`done: false`) and once at the end (`done: true`). Drafts can keep arriving after

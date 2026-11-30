@@ -84,11 +84,15 @@ function RouteDetails({ reply, language }: { reply: ReplyRecord; language?: Lang
   const label = routeLabel(reply.route, reply.reason, language);
   const device = label.side === 'device';
   const failed = reply.checks?.failed ?? [];
+  const wait = reply.deviceQueueMs;
   const rows: [string, string][] = [
-    ['Reply ready in', formatSeconds(reply.latencyMs)],
-    ['First words after', formatSeconds(reply.firstTextMs)],
+    ['Written in', formatSeconds(Math.max(0, reply.latencyMs - wait))],
+    ['First words after', formatSeconds(Math.max(0, reply.firstTextMs - wait))],
   ];
-  if (reply.deviceQueueMs > 50) rows.push(['Waited for Nano', formatSeconds(reply.deviceQueueMs)]);
+  if (wait >= 100) {
+    rows.push(['Waited for Nano', formatSeconds(wait)]);
+    rows.push(['Ready after', formatSeconds(reply.latencyMs)]);
+  }
   if (reply.checks) {
     rows.push([
       reply.checks.advisory ? 'Checks (for info)' : 'Fact checks',
@@ -99,6 +103,19 @@ function RouteDetails({ reply, language }: { reply: ReplyRecord; language?: Lang
     device ? 'Cloud call it replaced' : 'Tokens',
     `${reply.tokens.input} in, ${reply.tokens.output} out${reply.tokens.estimated ? ' (est.)' : ''}`,
   ]);
+  const d = reply.decision;
+  if (d) {
+    rows.push(['Router score', `${d.score.toFixed(2)} (needs ${d.threshold.toFixed(2)})`]);
+    if (Math.abs(d.learnedAdjustment) >= 0.005) {
+      rows.push([
+        'Learned from spot-checks',
+        `${d.learnedAdjustment > 0 ? '+' : ''}${d.learnedAdjustment.toFixed(2)} to the score needed`,
+      ]);
+    }
+  }
+  const sc = reply.spotCheck;
+  if (sc?.state === 'done') rows.push(['Cloud spot-check', `${sc.score}/5`]);
+  if (sc?.state === 'queued') rows.push(['Cloud spot-check', 'grading…']);
   if (reply.costAvoidedUsd !== null && reply.costAvoidedUsd > 0) {
     rows.push(['Cloud cost avoided', `$${reply.costAvoidedUsd.toFixed(5)}`]);
   }

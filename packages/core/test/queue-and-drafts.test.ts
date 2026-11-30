@@ -26,7 +26,7 @@ async function waitFor(cond: () => boolean, timeoutMs = 3000) {
 describe('warmUp', () => {
   it('runs one tiny strict device call and reports the time', async () => {
     const f = fakeAdapter({ device: 'OK' });
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     const r = await ds.warmUp();
     expect(r.ok).toBe(true);
     expect(f.calls).toEqual([
@@ -39,14 +39,14 @@ describe('warmUp', () => {
 
   it('does nothing when the device is unavailable', async () => {
     const f = fakeAdapter({ deviceAvailable: false });
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     expect(await ds.warmUp()).toEqual({ ok: false, ms: 0, reason: 'device unavailable' });
     expect(f.calls).toHaveLength(0);
   });
 
   it('never throws, and invalidates the device on failure', async () => {
     const f = fakeAdapter({ device: new Error('load failed'), streaming: 'none' });
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     const r = await ds.warmUp();
     expect(r).toMatchObject({ ok: false, reason: 'load failed' });
     expect(ds.deviceStatus()).toBeNull();
@@ -75,7 +75,7 @@ describe('device queue', () => {
         return { text: 'cloud', servedBy: 'IN_CLOUD', latencyMs: 1 };
       },
     };
-    const ds = createDownshift({ adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter, tasks });
     const runs = [ds.warmUp(), ds.run('reply', { input: 'a' }), ds.run('reply', { input: 'b' })];
     await new Promise((r) => setTimeout(r, 10));
     expect(ds.deviceBusy()).toBe(true);
@@ -100,7 +100,7 @@ describe('device queue', () => {
         return f.adapter.run(side, req);
       },
     };
-    const ds = createDownshift({ adapter: slow, tasks, config: staticConfig() });
+    const ds = createDownshift({ random: () => 1, adapter: slow, tasks, config: staticConfig() });
     const warm = ds.warmUp();
     await new Promise((r) => setTimeout(r, 5));
     const r = await ds.run('reply', { input: 'I want a refund' });
@@ -119,7 +119,7 @@ describe('drafts', () => {
       device: 'Thanks for writing. Your Anarkali in size S was dispatched yesterday. We will help.',
       cloudGate: gate.promise,
     });
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     const drafts: DownshiftEvents['draft'][] = [];
     ds.on('draft', (d) => drafts.push(d));
     const pending = ds.run('reply', { input: 'I want a refund for order 12' });
@@ -141,7 +141,7 @@ describe('drafts', () => {
       cloud: new Error('down'),
       cloudGate: gate.promise,
     });
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     const drafts: DownshiftEvents['draft'][] = [];
     ds.on('draft', (d) => drafts.push(d));
     const pending = ds.run('reply', { input: 'refund please' });
@@ -154,7 +154,7 @@ describe('drafts', () => {
 
   it('record a failed draft in notes', async () => {
     const f = fakeAdapter({ device: new Error('nano crashed'), streaming: 'none' });
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     const r = await ds.run('reply', { input: 'refund please' });
     await waitFor(() => ds.deviceStatus() === null);
     expect(r.route).toBe('cloud');
@@ -165,7 +165,7 @@ describe('drafts', () => {
 describe('format hook', () => {
   it('formats device answers before checks and display', async () => {
     const f = fakeAdapter({ merged: mergedJson({}, 'Answers: 1. Yes. 2. No.') });
-    const ds = createDownshift({ adapter: f.adapter, tasks });
+    const ds = createDownshift({ random: () => 1, adapter: f.adapter, tasks });
     expect((await ds.run('numbered', { input: 'q' })).text).toBe('Answers:\n1. Yes.\n2. No.');
   });
 });

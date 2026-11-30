@@ -81,7 +81,10 @@ describe('fixes from the first Nano run', () => {
     expect(resolveIntent('stock', 'is XL available in indigo kurta')).toBe('stock');
     expect(resolveIntent('complaint', 'the kurta is torn, which size was it?')).toBe('complaint');
     expect(guessIntent('Anarkali M size kab aayega wapas stock mein?')).toBe('stock');
-    expect(guessIntent('Hiii does the indigo colour bleed??')).toBe('other');
+    expect(guessIntent('Hiii does the indigo colour bleed??')).toBe('care');
+    expect(resolveIntent('stock', 'Is the Cotton Palazzo Set machine washable?')).toBe('care');
+    expect(guessIntent('can i iron the chanderi on high heat?')).toBe('care');
+    expect(guessIntent('Kurta ka colour wash ke baad fade hota hai kya?')).toBe('care');
   });
 
   it('detects short Hinglish', () => {

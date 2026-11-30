@@ -30,6 +30,11 @@ export interface FirebaseAdapterOptions {
    */
   cloudModel?: () => string;
   /**
+   * Model for spot-check grading calls (label 'grade'), read on every call. Empty uses
+   * the cloud model.
+   */
+  graderModel?: () => string;
+  /**
    * Cloud thinking setting, read on every call: '' (model default), 'minimal', 'low',
    * 'medium', 'high', 'off' or a token budget like '512'. Not every model accepts every
    * value (Gemini 3 models reject 'off'). A rejected value is dropped for that model:
@@ -198,6 +203,10 @@ export function createFirebaseAdapter(
 ): FirebaseModelAdapter {
   const createOptions = opts.deviceCreateOptions ?? DEVICE_CREATE_OPTIONS;
   const cloudModelName = opts.cloudModel ?? (() => '');
+  const graderModelName = opts.graderModel ?? (() => '');
+  /** The cloud model a request runs on: the grader model for spot-checks. */
+  const modelNameFor = (req: ModelRequest) =>
+    req.label === 'grade' ? graderModelName() || cloudModelName() : cloudModelName();
   const cloudThinking = opts.cloudThinking ?? (() => '');
   const cloudHedgeMs = opts.cloudHedgeMs ?? (() => 0);
   const cloudHedgeTtftMs = opts.cloudHedgeTtftMs ?? (() => 0);
@@ -212,7 +221,12 @@ export function createFirebaseAdapter(
   const listeners = new Set<(entry: CallLog) => void>();
   let nextCallId = 1;
   const touch = (entry: CallLog) => listeners.forEach((l) => l(entry));
-  const newEntry = (side: Side, label: string, streamed: boolean): CallLog => {
+  const newEntry = (
+    side: Side,
+    label: string,
+    streamed: boolean,
+    modelName = cloudModelName(),
+  ): CallLog => {
     const entry: CallLog = {
       id: nextCallId++,
       at: Date.now(),
@@ -220,7 +234,7 @@ export function createFirebaseAdapter(
       label,
       servedBy: null,
       streamed,
-      model: cloudModelName() || 'sdk-default',
+      model: modelName || 'sdk-default',
       thinking: '',
       appCheckMs: null,
       firstChunkMs: null,
@@ -245,8 +259,12 @@ export function createFirebaseAdapter(
     touch(entry);
   };
 
-  function modelFor(mode: InferenceMode, system: string, schema: object | undefined) {
-    const cloudModel = cloudModelName();
+  function modelFor(
+    mode: InferenceMode,
+    system: string,
+    schema: object | undefined,
+    cloudModel = cloudModelName(),
+  ) {
     const key = JSON.stringify([mode, cloudModel, system, schema ?? null]);
     let model = cache.get(key);
     if (!model) {
@@ -301,9 +319,10 @@ export function createFirebaseAdapter(
   async function withThinking<R>(
     entry: CallLog,
     fn: (thinking: ThinkingConfig | undefined) => Promise<R>,
+    modelName = cloudModelName(),
   ) {
     const setting = cloudThinking();
-    const key = `${cloudModelName()}|${setting}`;
+    const key = `${modelName}|${setting}`;
     const rejected = rejectedThinking.has(key);
     const thinking = rejected ? undefined : parseThinking(setting);
     entry.thinking = rejected ? `rejected:${setting}` : thinking ? setting : '';
@@ -374,8 +393,14 @@ export function createFirebaseAdapter(
     req: ModelRequest,
     { hedgeOf = null, controller = new AbortController(), onEntry }: OpenOptions = {},
   ): Promise<OpenedStream> {
-    const model = modelFor(modeFor(side, req.allowFallback ?? true), req.system, req.schema);
-    const entry = newEntry(side, req.label ?? 'unlabeled', true);
+    const modelName = modelNameFor(req);
+    const model = modelFor(
+      modeFor(side, req.allowFallback ?? true),
+      req.system,
+      req.schema,
+      modelName,
+    );
+    const entry = newEntry(side, req.label ?? 'unlabeled', true, modelName);
     entry.hedgeOf = hedgeOf;
     onEntry?.(entry);
     const start = performance.now();
@@ -383,8 +408,10 @@ export function createFirebaseAdapter(
     let result;
     try {
       if (side === 'cloud') await timeAppCheck(entry);
-      result = await withThinking(entry, (t) =>
-        model.generateContentStream(buildRequest(req, t), { signal: controller.signal }),
+      result = await withThinking(
+        entry,
+        (t) => model.generateContentStream(buildRequest(req, t), { signal: controller.signal }),
+        modelName,
       );
     } catch (e) {
       fail(entry, e, start);

@@ -248,6 +248,7 @@ export const SELLER_INTENTS = [
   'return',
   'complaint',
   'custom',
+  'care',
   'spam',
   'other',
 ] as const;

@@ -1,19 +1,17 @@
-import {
-  createDownshift,
-  MemoryStatsStore,
-  type Downshift,
-  type WarmUpResult,
-} from '@imshivamb/downshift';
+import { createDownshift, type Downshift, type WarmUpResult } from '@imshivamb/downshift';
 import {
   createFirebaseAdapter,
   createRemoteConfigSource,
+  createSpotCheckAggregate,
   type DownshiftFirebase,
+  type SpotCheckAggregate,
   type FirebaseModelAdapter,
   type RemoteConfigSource,
   type ThinkingCheck,
 } from '@imshivamb/downshift-firebase';
 import { getFirebase } from './firebase';
 import { chromeLanguageDetector } from './language';
+import { DexieStatsStore } from './learning';
 import { SELLER_INTENTS, TASKS } from './tasks';
 
 export interface Runtime {
@@ -21,6 +19,8 @@ export interface Runtime {
   rc: RemoteConfigSource;
   adapter: FirebaseModelAdapter;
   ds: Downshift<typeof TASKS>;
+  /** Anonymous spot-check counters in Firestore (no message text). */
+  aggregate: SpotCheckAggregate;
   /** Background Nano warm-up started on load. Never rejects. */
   warm: Promise<WarmUpResult>;
   /** Background check that the cloud model accepts the thinking setting. Never rejects. */
@@ -81,6 +81,7 @@ export function getRuntime(): Promise<Runtime> {
     const rc = await createRemoteConfigSource(init.fb.app);
     const adapter = createFirebaseAdapter(init.fb.ai, {
       cloudModel: rc.cloudModel,
+      graderModel: rc.graderModel,
       cloudThinking: () => thinkingOverride ?? rc.cloudThinking(),
       cloudHedgeMs: rc.cloudHedgeMs,
       cloudHedgeTtftMs: rc.cloudHedgeTtftMs,
@@ -90,7 +91,7 @@ export function getRuntime(): Promise<Runtime> {
     const ds = createDownshift({
       adapter,
       config: rc,
-      stats: new MemoryStatsStore(),
+      stats: new DexieStatsStore(),
       tasks: TASKS,
       intents: SELLER_INTENTS,
       deviceLanguages: ['en'],
@@ -107,7 +108,13 @@ export function getRuntime(): Promise<Runtime> {
       );
       return r;
     });
+    // Every grade also counts toward the anonymous aggregate: bucket name and pass/fail only.
+    const aggregate = createSpotCheckAggregate(init.fb.app);
+    ds.on('spotcheck', (o) => {
+      if (o.bucket && o.passed !== null) void aggregate.record(o.bucket, o.passed);
+    });
+
     const thinkingCheck = rc.ready.then(() => checkThinkingOncePerDay(adapter, rc));
-    return { fb: init.fb, rc, adapter, ds, warm, thinkingCheck };
+    return { fb: init.fb, rc, adapter, ds, aggregate, warm, thinkingCheck };
   })());
 }
