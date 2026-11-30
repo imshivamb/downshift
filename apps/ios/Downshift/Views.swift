@@ -239,7 +239,9 @@ struct ReplyCard: View {
                         } else {
                             ProgressView().padding(.vertical, 6)
                         }
-                        Text(caption).font(.caption).foregroundStyle(captionColor)
+                        if case .failed = message.phase {} else {
+                            Text(caption).font(.caption).foregroundStyle(captionColor)
+                        }
                     }
                     .transition(.blurReplace)
                     .id("working")

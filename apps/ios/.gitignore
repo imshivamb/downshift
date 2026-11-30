@@ -3,3 +3,4 @@ DerivedData/
 Downshift/GoogleService-Info.plist
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
+GoogleService-Info.plist
