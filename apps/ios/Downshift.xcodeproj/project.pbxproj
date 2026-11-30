@@ -1,0 +1,379 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		16E1878F770AB403D659D446 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65FC68F3FE996A8657E674BD /* Views.swift */; };
+		36460EE5B55231ACE0169839 /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = F152B69977B7203583195D2A /* Inbox.swift */; };
+		656ECCAD33447DC1C9BABA26 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A6279F1E7BF43854D97CBF1F /* FirebaseCore */; };
+		6DDD0897115175E7A764F6E4 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89997A4EEE36B7A4268D69DD /* Router.swift */; };
+		883C174B2ED6967427305E01 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FF4666F3E5DC9AFBE38AFB /* Config.swift */; };
+		B572AF4017422EB4389ECA04 /* Shop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E0E061DEE0474FF9893C410 /* Shop.swift */; };
+		B5C502F8277D1CC29CF0AB94 /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = E3FF3EE2FEC32CCAD6B174F0 /* FirebaseRemoteConfig */; };
+		E99488CCDF9CBCBEB1DE9EA5 /* DownshiftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C15D3A549FD9A2499635EDC /* DownshiftApp.swift */; };
+		EADA51FD4774CF4584D24A41 /* FirebaseAILogic in Frameworks */ = {isa = PBXBuildFile; productRef = AF5E6E600C5CE291C9C94F94 /* FirebaseAILogic */; };
+		FA8170DFF159CBE069A886E1 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = 7C924804DE66111A64210F39 /* FirebaseAppCheck */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1C15D3A549FD9A2499635EDC /* DownshiftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownshiftApp.swift; sourceTree = "<group>"; };
+		21FF4666F3E5DC9AFBE38AFB /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
+		65FC68F3FE996A8657E674BD /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
+		852C229D40B36008FED6C320 /* Downshift.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Downshift.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		89997A4EEE36B7A4268D69DD /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
+		8E0E061DEE0474FF9893C410 /* Shop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shop.swift; sourceTree = "<group>"; };
+		F152B69977B7203583195D2A /* Inbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inbox.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		26D6335A3D9BA481116F6F3E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				656ECCAD33447DC1C9BABA26 /* FirebaseCore in Frameworks */,
+				EADA51FD4774CF4584D24A41 /* FirebaseAILogic in Frameworks */,
+				FA8170DFF159CBE069A886E1 /* FirebaseAppCheck in Frameworks */,
+				B5C502F8277D1CC29CF0AB94 /* FirebaseRemoteConfig in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4F3C7748586269C687123E9B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				852C229D40B36008FED6C320 /* Downshift.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C616287C841AC511A4AE91C3 = {
+			isa = PBXGroup;
+			children = (
+				FA39B5EAED2B39A57AE973A4 /* Downshift */,
+				4F3C7748586269C687123E9B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FA39B5EAED2B39A57AE973A4 /* Downshift */ = {
+			isa = PBXGroup;
+			children = (
+				21FF4666F3E5DC9AFBE38AFB /* Config.swift */,
+				1C15D3A549FD9A2499635EDC /* DownshiftApp.swift */,
+				F152B69977B7203583195D2A /* Inbox.swift */,
+				89997A4EEE36B7A4268D69DD /* Router.swift */,
+				8E0E061DEE0474FF9893C410 /* Shop.swift */,
+				65FC68F3FE996A8657E674BD /* Views.swift */,
+			);
+			path = Downshift;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		44C1A188DDC6A653D627120D /* Downshift */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CDBD977A685D72BF689A7568 /* Build configuration list for PBXNativeTarget "Downshift" */;
+			buildPhases = (
+				FF3D8C1F3EEE9C1449C2FCBC /* Sources */,
+				26D6335A3D9BA481116F6F3E /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Downshift;
+			packageProductDependencies = (
+				A6279F1E7BF43854D97CBF1F /* FirebaseCore */,
+				AF5E6E600C5CE291C9C94F94 /* FirebaseAILogic */,
+				7C924804DE66111A64210F39 /* FirebaseAppCheck */,
+				E3FF3EE2FEC32CCAD6B174F0 /* FirebaseRemoteConfig */,
+			);
+			productName = Downshift;
+			productReference = 852C229D40B36008FED6C320 /* Downshift.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		608D2EE3B9F02BAF7503179C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					44C1A188DDC6A653D627120D = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = E511712897D3503ECE2AD13F /* Build configuration list for PBXProject "Downshift" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C616287C841AC511A4AE91C3;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				3CC7D294129A823E277B0FAC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4F3C7748586269C687123E9B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				44C1A188DDC6A653D627120D /* Downshift */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		FF3D8C1F3EEE9C1449C2FCBC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				883C174B2ED6967427305E01 /* Config.swift in Sources */,
+				E99488CCDF9CBCBEB1DE9EA5 /* DownshiftApp.swift in Sources */,
+				36460EE5B55231ACE0169839 /* Inbox.swift in Sources */,
+				6DDD0897115175E7A764F6E4 /* Router.swift in Sources */,
+				B572AF4017422EB4389ECA04 /* Shop.swift in Sources */,
+				16E1878F770AB403D659D446 /* Views.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		9389FBF2BEDC55B9F2E6533A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Downshift;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.downshift.app;
+				PRODUCT_NAME = Downshift;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		B3A39F664B9C45ED578649AA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Downshift;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.downshift.app;
+				PRODUCT_NAME = Downshift;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		DB5F8896BD706C7379C552EA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		FF93E8ABB4806E80075777DC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		CDBD977A685D72BF689A7568 /* Build configuration list for PBXNativeTarget "Downshift" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B3A39F664B9C45ED578649AA /* Debug */,
+				9389FBF2BEDC55B9F2E6533A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E511712897D3503ECE2AD13F /* Build configuration list for PBXProject "Downshift" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FF93E8ABB4806E80075777DC /* Debug */,
+				DB5F8896BD706C7379C552EA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		3CC7D294129A823E277B0FAC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.2.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7C924804DE66111A64210F39 /* FirebaseAppCheck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3CC7D294129A823E277B0FAC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAppCheck;
+		};
+		A6279F1E7BF43854D97CBF1F /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3CC7D294129A823E277B0FAC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		AF5E6E600C5CE291C9C94F94 /* FirebaseAILogic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3CC7D294129A823E277B0FAC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAILogic;
+		};
+		E3FF3EE2FEC32CCAD6B174F0 /* FirebaseRemoteConfig */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3CC7D294129A823E277B0FAC /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseRemoteConfig;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 608D2EE3B9F02BAF7503179C /* Project object */;
+}

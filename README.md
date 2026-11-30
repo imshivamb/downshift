@@ -98,6 +98,17 @@ Set up the Firebase project once:
 
 Without step 5 the app works; only the anonymous counters are skipped. `/dev` (dev builds only) has a router playground with per-call timings.
 
+## iOS app
+
+`apps/ios` is the same Downshift inbox for iPhone, built with SwiftUI on Apple's Foundation Models and Firebase AI Logic. It runs the same router: rules, on-device triage with structured output (`@Generable`), a score against the Remote Config threshold, on-device replies from Apple's model, cloud replies from Gemini through Firebase AI Logic (`GeminiLanguageModel` in a Foundation Models `LanguageModelSession`) with an instant on-device draft meanwhile, and fact checks that cascade to the cloud. It reads the same Remote Config parameters, so one console change tunes both apps.
+
+Run it (free, no paid Apple developer account needed for the Simulator):
+
+1. Xcode 27 or later, on a Mac with Apple Intelligence turned on (the Simulator uses the Mac's on-device model).
+2. In the Firebase console, add an iOS app with bundle ID `dev.downshift.app` and save its `GoogleService-Info.plist` to `apps/ios/Downshift/`.
+3. Open `apps/ios/Downshift.xcodeproj`, pick an iPhone simulator and Run. The App Check debug token prints in the Xcode console: add it under App Check → Apps → the iOS app → Manage debug tokens.
+4. Make sure `ds_cloud_model` is set in Remote Config.
+
 ## Use the SDK
 
 ```ts
