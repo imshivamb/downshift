@@ -106,7 +106,7 @@ Run it (free, no paid Apple developer account needed for the Simulator):
 
 1. Xcode 27 or later, on a Mac with Apple Intelligence turned on (the Simulator uses the Mac's on-device model).
 2. In the Firebase console, add an iOS app with bundle ID `dev.downshift.app` and save its `GoogleService-Info.plist` to `apps/ios/Downshift/`.
-3. Open `apps/ios/Downshift.xcodeproj`, pick an iPhone simulator and Run. The App Check debug token prints in the Xcode console: add it under App Check → Apps → the iOS app → Manage debug tokens.
+3. In `apps/ios`, run `xcodegen generate` (`brew install xcodegen`) so the project includes the plist, then open `Downshift.xcodeproj`, pick an iPhone simulator and Run. The App Check debug token prints in the Xcode console: add it under App Check → Apps → the iOS app → Manage debug tokens.
 4. Make sure `ds_cloud_model` is set in Remote Config.
 
 ## Use the SDK
